@@ -76,4 +76,4 @@ Rerunning can overwrite outputs with the same names.
 
 The workflow runs locally through Snakemake. A complete run using existing input data passed validation for 2,246,823 road edges. Downloading all Planet files from an empty directory has not yet been tested.
 
-Validation checks preservation of the original road network, not Planet classification accuracy or every transferred attribute value. GitHub Actions is not yet configured.
+Validation checks preservation of the original road network, not Planet classification accuracy or every transferred attribute value.

@@ -29,8 +29,8 @@ dependencies:
       - snkit @ git+https://github.com/nismod/snkit.git@794b8935055b094b4ec961dcfbd412eae3dee0a1
   - pyarrow
   - pyogrio
-  - pyrosm
   - pyosmium
+  - pyrosm
   - python-igraph
   - quackosm
   - requests

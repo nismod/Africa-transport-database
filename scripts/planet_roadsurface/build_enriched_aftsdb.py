@@ -14,12 +14,6 @@ import geopandas as gpd
 import pandas as pd
 import pyogrio
 
-
-# ROOT = Path(__file__).resolve().parent.parent
-# AFTSDB_PATH = ROOT / "data" / "aftsdb" / "africa_roads_network.gpkg"
-# PLANET_RAW_DIR = ROOT / "data" / "planet_raw"
-# OUT_PATH = ROOT / "results" / "AfTSDb_Africa_enriched_with_Planet.gpkg"
-
 from config_utils import load_config
 
 PLANET_NEW_COLS = [
@@ -54,15 +48,11 @@ def load_all_planet_attributes(planet_raw_dir: Path) -> pd.DataFrame:
 
 
 def main(config):
-    #incoming_data_path = config["paths"]["incoming_data"]
-    #processed_data_path = config["paths"]["data"]
-    #AFTSDB_PATH = incoming_data_path / "aftsdb" / "africa_roads_network.gpkg"
-    #PLANET_RAW_DIR = incoming_data_path / "planet_raw"
-
+    incoming_data_path = config["paths"]["incoming_data"]
     processed_data_path = config["paths"]["data"]
-    AFTSDB_PATH = config["paths"]["aftsdb_roads"]
-    PLANET_RAW_DIR = config["paths"]["planet_raw"]
 
+    AFTSDB_PATH = incoming_data_path / "aftsdb" / "africa_roads_network.gpkg"
+    PLANET_RAW_DIR = incoming_data_path / "planet_raw"
     OUT_PATH = (
         processed_data_path
         / "planet_roadsurface"

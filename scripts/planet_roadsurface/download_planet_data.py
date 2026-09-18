@@ -14,9 +14,6 @@ from pathlib import Path
 import requests
 from config_utils import load_config
 
-# DATA_DIR = Path(__file__).resolve().parent.parent / "data"
-# MANIFEST_PATH = DATA_DIR / "planet_catalog_manifest.json"
-# RAW_DIR = DATA_DIR / "planet_raw"
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 
 def download_one(entry: dict, raw_dir: Path, force: bool) -> str:
@@ -47,7 +44,7 @@ def download_one(entry: dict, raw_dir: Path, force: bool) -> str:
 
 
 def main(config):
-    #incoming_data_path = config["paths"]["incoming_data"]
+    incoming_data_path = config["paths"]["incoming_data"]
     processed_data_path = config["paths"]["data"]
 
     manifest_path = (
@@ -55,8 +52,7 @@ def main(config):
         / "planet_roadsurface"
         / "planet_catalog_manifest.json"
     )
-    #raw_dir = incoming_data_path / "planet_raw"
-    raw_dir = config["paths"]["planet_raw"]
+    raw_dir = incoming_data_path / "planet_raw"
     force = "--force" in sys.argv
 
     if not manifest_path.is_file():
