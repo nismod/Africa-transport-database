@@ -1,5 +1,9 @@
 {
+<<<<<<< HEAD
     "comment": "Copy this file to `config.json` and edit for your local setup. `incoming_data` is the path to the directory of input data, as provided - e.g. `~/data/argentina-transport/C Incoming Data/`. `data` is the path to the directory of working data, input/output by these scripts. `figures` is the path to output figures. `results` is the path to derived results output by these scripts. ",
+=======
+    "comment": "Copy this file to `config.json` and edit for your local setup. `incoming_data` is the path to the directory of input data, as provided - e.g. `~/data/argentina-transport/C Incoming Data/`. `data` is the path to the directory of working data, input/output by these scripts. `figures` is the path to output figures. `results` is the path to derived results output by these scripts. `osm_snapshot` is the date of the OpenStreetMap planet file to build the Africa extract from, as yymmdd. Planet files are cut on Mondays, so it has to be a Monday.",
+>>>>>>> e47c21d (Add osm snapshot date to config)
     "paths": {
         "incoming_data": "./incoming_data",
         "data": "./processed_data",
@@ -7,5 +11,6 @@
         "figures": "./figures",
         "aftsdb_roads": "./incoming_data/aftsdb_zenodo_17861120/africa_roads_network.gpkg",
         "planet_raw": "./incoming_data/planet_roadsurface/planet_raw"
-    }
+    },
+    "osm_snapshot": "260216"
 }
