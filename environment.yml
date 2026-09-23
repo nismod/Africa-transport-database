@@ -5,31 +5,36 @@ channels:
 dependencies:
   - python=3.14
   - cartopy
+  - click
   - country_converter
+  - curl
   - fiona
   - geopandas
   - haversine
   - jenkspy
+  - jq
   - mapclassify
   - matplotlib
-  - matplotlib-scalebar
   - networkx
   - numpy
+  - openpyxl
+  - osmium-tool
   - pandas
   - pip
   - pip:
       - -e .
-      - snakemake
+  - pyarrow
+  - pyogrio
   - pyrosm
   - python-igraph
   - quackosm
+  - requests
   - ruff
   - scikit-learn
   - scipy
   - seaborn
   - shapely
+  - snakemake
   - snkit
   - tqdm
-  - pyogrio
-  - requests
-
+  - unzip
