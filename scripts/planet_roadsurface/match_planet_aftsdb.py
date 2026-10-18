@@ -112,13 +112,16 @@ def process_country(
 
 
 def main(config):
-    incoming_data_path = config["paths"]["incoming_data"]
+    #incoming_data_path = config["paths"]["incoming_data"]
+    #processed_data_path = config["paths"]["data"]
+    #aftsdb_path = (
+    #    incoming_data_path / "aftsdb" / "africa_roads_network.gpkg"
+    #)
+    #planet_raw_dir = incoming_data_path / "planet_raw"
     processed_data_path = config["paths"]["data"]
+    aftsdb_path = config["paths"]["aftsdb_roads"]
+    planet_raw_dir = config["paths"]["planet_raw"]
 
-    aftsdb_path = (
-        incoming_data_path / "aftsdb" / "africa_roads_network.gpkg"
-    )
-    planet_raw_dir = incoming_data_path / "planet_raw"
     out_dir = processed_data_path / "planet_roadsurface"
 
     print("loading AfTS-Db edges (whole continent, filter per country in memory)...")
@@ -155,7 +158,8 @@ def main(config):
 
     df = pd.DataFrame(rows)
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / f"rerun_{date.today().isoformat()}.csv"
+    #out_path = out_dir / f"rerun_{date.today().isoformat()}.csv"
+    out_path = out_dir / "match_statistics.csv"
     df.to_csv(out_path, index=False, encoding="utf-8-sig")
     print(f"\nsaved: {out_path}  ({len(df)} countries)")
 

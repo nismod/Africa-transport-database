@@ -1,0 +1,424 @@
+"""Download, enrich and validate AfTS-Db road-surface data."""
+
+import csv
+import json
+import sqlite3
+import sys
+from contextlib import closing
+from pathlib import Path
+
+configfile: "config.json"
+
+
+# Run from the repository root.
+ROOT = Path.cwd()
+SCRIPTS = ROOT / "scripts" / "planet_roadsurface"
+CONFIG_FILE = str(ROOT / "config.json")
+COUNTRIES_FILE = str(ROOT / "config" / "aftsdb_countries.json")
+HELPER = str(SCRIPTS / "config_utils.py")
+PYTHON = sys.executable
+
+
+def resolve_path(value):
+    path = Path(value).expanduser()
+    if not path.is_absolute():
+        path = ROOT / path
+    return path.resolve()
+
+
+AFTSDB_ROADS = str(resolve_path(config["paths"]["aftsdb_roads"]))
+PLANET_RAW = resolve_path(config["paths"]["planet_raw"])
+OUTPUT_DIR = resolve_path(config["paths"]["data"]) / "planet_roadsurface"
+
+MANIFEST = str(OUTPUT_DIR / "planet_catalog_manifest.json")
+MATCH_STATISTICS = str(OUTPUT_DIR / "match_statistics.csv")
+ENRICHED_ROADS = str(
+    OUTPUT_DIR / "AfTSDb_Africa_enriched_with_Planet.gpkg"
+)
+FIELD_NOTES = str(
+    OUTPUT_DIR / "AfTSDb_Africa_enriched_with_Planet.fields.csv"
+)
+VALIDATION_REPORT = str(OUTPUT_DIR / "validation_report.json")
+
+with open(COUNTRIES_FILE, encoding="utf-8") as source:
+    COUNTRIES = sorted(set(json.load(source)["iso3_codes"]))
+
+PLANET_FILES = [
+    str(PLANET_RAW / f"{iso3}_planet_roadsurface.gpkg")
+    for iso3 in COUNTRIES
+]
+
+PLANET_COLUMNS = [
+    "planet_DL_road_class_2024",
+    "planet_DL_road_class_2020",
+    "planet_surface_change_paved",
+    "planet_paved_pixels_2024",
+    "planet_paved_pixels_2020",
+    "planet_unpaved_pixels_2024",
+    "planet_unpaved_pixels_2020",
+    "planet_rw_class",
+    "planet_Passability_Alphanumeric_Code",
+    "planet_Passability_Descriptive_Code",
+    "planet_Passability_Numerical_Risk_Score",
+]
+
+
+def quote_identifier(value):
+    return '"' + value.replace('"', '""') + '"'
+
+
+def open_readonly(path):
+    uri = Path(path).resolve().as_uri() + "?mode=ro"
+    return sqlite3.connect(uri, uri=True)
+
+
+def geometry_wkb(value):
+    """Extract WKB from a GeoPackage geometry blob."""
+    if value is None:
+        return None
+
+    value = bytes(value)
+    if value[:2] != b"GP":
+        raise ValueError("Unexpected GeoPackage geometry encoding.")
+
+    envelope_type = (value[3] >> 1) & 7
+    envelope_sizes = {0: 0, 1: 32, 2: 48, 3: 48, 4: 64}
+
+    if envelope_type not in envelope_sizes:
+        raise ValueError("Invalid GeoPackage geometry envelope.")
+
+    offset = 8 + envelope_sizes[envelope_type]
+    return value[offset:]
+
+
+def same_geometry(left, right):
+    if left == right:
+        return True
+    if left is None or right is None:
+        return False
+
+    from shapely import from_wkb
+
+    left_wkb = geometry_wkb(left)
+    right_wkb = geometry_wkb(right)
+
+    if left_wkb == right_wkb:
+        return True
+
+    left_geom = from_wkb(left_wkb)
+    right_geom = from_wkb(right_wkb)
+
+    # Compare coordinates, including any Z coordinates.
+    return left_geom.equals_identical(right_geom)
+
+
+def validate_enrichment(source_path, enriched_path):
+    with (
+        closing(open_readonly(source_path)) as original,
+        closing(open_readonly(enriched_path)) as enriched,
+    ):
+        source_table = "edges"
+        output_table = "edges_enriched"
+
+        source_columns = [
+            row[1]
+            for row in original.execute(
+                'PRAGMA table_info("edges")'
+            )
+        ]
+        output_columns = [
+            row[1]
+            for row in enriched.execute(
+                'PRAGMA table_info("edges_enriched")'
+            )
+        ]
+
+        if not source_columns or not output_columns:
+            raise ValueError("Required road layer is missing.")
+
+        source_geometry = original.execute(
+            "SELECT column_name, srs_id "
+            "FROM gpkg_geometry_columns WHERE table_name = ?",
+            (source_table,),
+        ).fetchone()
+
+        output_geometry = enriched.execute(
+            "SELECT column_name, srs_id "
+            "FROM gpkg_geometry_columns WHERE table_name = ?",
+            (output_table,),
+        ).fetchone()
+
+        if source_geometry is None or output_geometry is None:
+            raise ValueError("Geometry metadata is missing.")
+
+        source_geom, source_srs = source_geometry
+        output_geom, output_srs = output_geometry
+
+        if source_srs != output_srs:
+            raise ValueError("The output coordinate reference system changed.")
+
+        # fid is a storage key; compare records using the road's id.
+        original_attributes = [
+            name
+            for name in source_columns
+            if name not in ("fid", source_geom)
+        ]
+
+        missing_columns = (
+            set(original_attributes + PLANET_COLUMNS)
+            - set(output_columns)
+        )
+        if missing_columns:
+            raise ValueError(
+                f"Missing output fields: {sorted(missing_columns)}"
+            )
+
+        counts = []
+        for connection, table in (
+            (original, source_table),
+            (enriched, output_table),
+        ):
+            count, nonnull_ids, unique_ids = connection.execute(
+                f"SELECT COUNT(*), COUNT(id), COUNT(DISTINCT id) "
+                f"FROM {quote_identifier(table)}"
+            ).fetchone()
+
+            if count == 0:
+                raise ValueError(f"{table} contains no roads.")
+
+            if count != nonnull_ids or count != unique_ids:
+                raise ValueError(
+                    f"{table} contains missing or duplicate road IDs."
+                )
+
+            counts.append(count)
+
+        if counts[0] != counts[1]:
+            raise ValueError(
+                f"Road count changed: {counts[0]} -> {counts[1]}"
+            )
+
+        attribute_sql = ", ".join(
+            quote_identifier(name)
+            for name in original_attributes
+        )
+
+        source_rows = original.execute(
+            f"SELECT {attribute_sql}, "
+            f"{quote_identifier(source_geom)} "
+            f"FROM {quote_identifier(source_table)} ORDER BY id"
+        )
+        output_rows = enriched.execute(
+            f"SELECT {attribute_sql}, "
+            f"{quote_identifier(output_geom)} "
+            f"FROM {quote_identifier(output_table)} ORDER BY id"
+        )
+
+        attribute_differences = 0
+        geometry_differences = 0
+
+        # Stream records instead of loading both whole datasets.
+        for index, (before, after) in enumerate(
+            zip(source_rows, output_rows, strict=True),
+            start=1,
+        ):
+            if before[:-1] != after[:-1]:
+                attribute_differences += 1
+
+            if not same_geometry(before[-1], after[-1]):
+                geometry_differences += 1
+
+            if index % 500000 == 0:
+                print(f"Validated {index:,} roads", flush=True)
+
+        if attribute_differences or geometry_differences:
+            raise ValueError(
+                "Original road data changed: "
+                f"{attribute_differences} attribute differences; "
+                f"{geometry_differences} geometry differences."
+            )
+
+        attribute_coverage = {}
+        for column in PLANET_COLUMNS:
+            present = enriched.execute(
+                f"SELECT COUNT({quote_identifier(column)}) "
+                f"FROM {quote_identifier(output_table)}"
+            ).fetchone()[0]
+
+            attribute_coverage[column] = {
+                "non_null_records": present,
+                "percent": round(100 * present / counts[1], 2),
+            }
+
+    return {
+        "status": "passed",
+        "input_roads": counts[0],
+        "output_roads": counts[1],
+        "road_ids_unique_and_non_null": True,
+        "original_attributes_preserved": True,
+        "original_geometries_preserved": True,
+        "attribute_differences": attribute_differences,
+        "geometry_differences": geometry_differences,
+        "planet_attribute_coverage": attribute_coverage,
+        "note": (
+            "Checks preservation of the original road network and "
+            "presence of the added fields. Attribute coverage is not "
+            "the OSM ID match rate. This does not independently verify "
+            "the accuracy of Planet classifications."
+        ),
+    }
+
+
+rule all:
+    input:
+        MATCH_STATISTICS,
+        ENRICHED_ROADS,
+        FIELD_NOTES,
+        VALIDATION_REPORT,
+
+
+rule download_aftsdb:
+    input:
+        script=str(SCRIPTS / "download_aftsdb.py"),
+    output:
+        roads=update(AFTSDB_ROADS),
+    params:
+        python=PYTHON,
+    shell:
+        "{params.python:q} {input.script:q} "
+        "--output {output.roads:q}"
+
+
+rule query_planet:
+    input:
+        script=str(SCRIPTS / "query_planet_countries.py"),
+        helper=HELPER,
+        countries=COUNTRIES_FILE,
+        config=CONFIG_FILE,
+    output:
+        manifest=MANIFEST,
+    params:
+        python=PYTHON,
+    shell:
+        "{params.python:q} {input.script:q}"
+
+
+rule download_planet:
+    input:
+        script=str(SCRIPTS / "download_planet_data.py"),
+        helper=HELPER,
+        config=CONFIG_FILE,
+        manifest=MANIFEST,
+        countries=COUNTRIES_FILE,
+    output:
+        roads=update(PLANET_FILES),
+    params:
+        python=PYTHON,
+    run:
+        with open(input.manifest, encoding="utf-8") as source:
+            manifest = json.load(source)
+
+        available = {entry["iso3"] for entry in manifest}
+        expected = set(COUNTRIES)
+
+        if available != expected:
+            raise ValueError(
+                "Manifest does not match the target country list. "
+                f"Missing: {sorted(expected - available)}; "
+                f"unexpected: {sorted(available - expected)}"
+            )
+
+        # Both processing scripts read every matching file in this
+        # directory, so do not silently include unrelated country files.
+        existing_files = {
+            str(path.resolve())
+            for path in PLANET_RAW.glob("*_planet_roadsurface.gpkg")
+        }
+        extra_files = existing_files - set(PLANET_FILES)
+
+        if extra_files:
+            raise ValueError(
+                "Unexpected Planet files in the input directory: "
+                f"{sorted(extra_files)}"
+            )
+
+        shell("{params.python:q} {input.script:q}")
+
+        missing_or_empty = [
+            path
+            for path in PLANET_FILES
+            if not Path(path).is_file()
+            or Path(path).stat().st_size == 0
+        ]
+
+        if missing_or_empty:
+            raise ValueError(
+                f"Missing or empty Planet files: {missing_or_empty}"
+            )
+
+
+rule match_planet:
+    input:
+        script=str(SCRIPTS / "match_planet_aftsdb.py"),
+        helper=HELPER,
+        config=CONFIG_FILE,
+        aftsdb=AFTSDB_ROADS,
+        planet=PLANET_FILES,
+    output:
+        statistics=MATCH_STATISTICS,
+    params:
+        python=PYTHON,
+    shell:
+        "{params.python:q} {input.script:q}"
+
+
+rule enrich_aftsdb:
+    input:
+        script=str(SCRIPTS / "build_enriched_aftsdb.py"),
+        helper=HELPER,
+        config=CONFIG_FILE,
+        aftsdb=AFTSDB_ROADS,
+        planet=PLANET_FILES,
+    output:
+        roads=ENRICHED_ROADS,
+        fields=FIELD_NOTES,
+    params:
+        python=PYTHON,
+    shell:
+        "{params.python:q} {input.script:q}"
+
+
+rule validate_results:
+    input:
+        aftsdb=AFTSDB_ROADS,
+        enriched=ENRICHED_ROADS,
+        fields=FIELD_NOTES,
+        statistics=MATCH_STATISTICS,
+        workflow=str(SCRIPTS / "Snakefile"),
+    output:
+        report=VALIDATION_REPORT,
+    run:
+        with open(
+            input.statistics, encoding="utf-8-sig", newline=""
+        ) as source:
+            statistics = list(csv.DictReader(source))
+
+        if not statistics:
+            raise ValueError("The match statistics file is empty.")
+
+        if Path(input.fields).stat().st_size == 0:
+            raise ValueError("The field notes file is empty.")
+
+        report = validate_enrichment(
+            input.aftsdb,
+            input.enriched,
+        )
+        report["match_statistics_rows"] = len(statistics)
+        report["source_file"] = str(input.aftsdb)
+        report["enriched_file"] = str(input.enriched)
+
+        with open(output.report, "w", encoding="utf-8") as destination:
+            json.dump(report, destination, indent=2)
+            destination.write("\n")
+
+        print(f"Validation passed: {output.report}")

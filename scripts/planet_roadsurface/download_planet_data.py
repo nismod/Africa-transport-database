@@ -47,7 +47,7 @@ def download_one(entry: dict, raw_dir: Path, force: bool) -> str:
 
 
 def main(config):
-    incoming_data_path = config["paths"]["incoming_data"]
+    #incoming_data_path = config["paths"]["incoming_data"]
     processed_data_path = config["paths"]["data"]
 
     manifest_path = (
@@ -55,7 +55,8 @@ def main(config):
         / "planet_roadsurface"
         / "planet_catalog_manifest.json"
     )
-    raw_dir = incoming_data_path / "planet_raw"
+    #raw_dir = incoming_data_path / "planet_raw"
+    raw_dir = config["paths"]["planet_raw"]
     force = "--force" in sys.argv
 
     if not manifest_path.is_file():

@@ -54,11 +54,15 @@ def load_all_planet_attributes(planet_raw_dir: Path) -> pd.DataFrame:
 
 
 def main(config):
-    incoming_data_path = config["paths"]["incoming_data"]
-    processed_data_path = config["paths"]["data"]
+    #incoming_data_path = config["paths"]["incoming_data"]
+    #processed_data_path = config["paths"]["data"]
+    #AFTSDB_PATH = incoming_data_path / "aftsdb" / "africa_roads_network.gpkg"
+    #PLANET_RAW_DIR = incoming_data_path / "planet_raw"
 
-    AFTSDB_PATH = incoming_data_path / "aftsdb" / "africa_roads_network.gpkg"
-    PLANET_RAW_DIR = incoming_data_path / "planet_raw"
+    processed_data_path = config["paths"]["data"]
+    AFTSDB_PATH = config["paths"]["aftsdb_roads"]
+    PLANET_RAW_DIR = config["paths"]["planet_raw"]
+
     OUT_PATH = (
         processed_data_path
         / "planet_roadsurface"
