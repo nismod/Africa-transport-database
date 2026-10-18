@@ -50,9 +50,9 @@ def load_all_planet_attributes(planet_raw_dir: Path) -> pd.DataFrame:
 def main(config):
     incoming_data_path = config["paths"]["incoming_data"]
     processed_data_path = config["paths"]["data"]
-
     AFTSDB_PATH = incoming_data_path / "aftsdb" / "africa_roads_network.gpkg"
     PLANET_RAW_DIR = incoming_data_path / "planet_raw"
+
     OUT_PATH = (
         processed_data_path
         / "planet_roadsurface"
@@ -123,21 +123,21 @@ def main(config):
         w.writerow([
             "planet_rw_class",
             "Planet",
-            "road width class: Class1(<3.5m)/Class2(3.5-5.5m)/Class3(>5.5m). "
-            "AfTS-Db had no width field before this",
+            ("road width class: Class1(<3.5m)/Class2(3.5-5.5m)/Class3(>5.5m). "
+            "AfTS-Db had no width field before this"),
         ])
         w.writerow([
             "planet_Passability_Alphanumeric_Code/Descriptive_Code/Numerical_Risk_Score",
             "Planet",
-            "humanitarian passability index, Score1(best)-Score6(worst). "
-            "New to AfTS-Db",
+            ("humanitarian passability index, Score1(best)-Score6(worst). "
+            "New to AfTS-Db"),
         ])
         w.writerow([
             "(blank planet_* fields)",
             "-",
-            "no Planet match: either the country isn't in our 55 "
+            ("no Planet match: either the country isn't in our 55 "
             "(e.g. Namibia, Western Sahara), the road class is outside "
-            "Planet's arterial-only scope, or a small residual of unmatched records",
+            "Planet's arterial-only scope, or a small residual of unmatched records"),
         ])
 
     print(f"field notes: {doc_path}")

@@ -23,7 +23,7 @@ The file is saved to the configured `aftsdb_roads` path and verified using its M
 
 ## 3. Configure paths
 
-Copy `config.template.json` to `config.json` if it does not exist. Otherwise, retain your existing settings and add `aftsdb_roads` and `planet_raw` as needed. For example:
+Copy `config.template.json` to `config.json` if it does not exist.
 
 ```json
 {
@@ -31,9 +31,7 @@ Copy `config.template.json` to `config.json` if it does not exist. Otherwise, re
         "incoming_data": "./incoming_data",
         "data": "./processed_data",
         "figures": "./figures",
-        "results": "./results",
-        "aftsdb_roads": "./incoming_data/aftsdb_zenodo_17861120/africa_roads_network.gpkg",
-        "planet_raw": "./incoming_data/planet_roadsurface/planet_raw"
+        "results": "./results"
     }
 }
 ```

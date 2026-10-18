@@ -11,6 +11,7 @@ Usage:
 import json
 import sys
 from pathlib import Path
+
 import requests
 from config_utils import load_config
 

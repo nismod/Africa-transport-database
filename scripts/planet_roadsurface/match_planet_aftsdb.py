@@ -17,11 +17,6 @@ import pandas as pd
 import pyogrio
 from config_utils import load_config
 
-# ROOT = Path(__file__).resolve().parent.parent
-# AFTSDB_PATH = ROOT / "data" / "aftsdb" / "africa_roads_network.gpkg"
-# PLANET_RAW_DIR = ROOT / "data" / "planet_raw"
-# OUT_DIR = ROOT / "results"
-
 LINK_MAP = {
     "primary_link": "primary",
     "secondary_link": "secondary",
@@ -29,9 +24,6 @@ LINK_MAP = {
     "motorway_link": "motorway",
 }
 
-
-# def load_all_planet_files() -> list[str]:
-#     return sorted(p.stem.split("_")[0] for p in PLANET_RAW_DIR.glob("*_planet_roadsurface.gpkg"))
 
 def load_all_planet_files(planet_raw_dir: Path) -> list[str]:
     return sorted(
@@ -114,11 +106,11 @@ def process_country(
 def main(config):
     incoming_data_path = config["paths"]["incoming_data"]
     processed_data_path = config["paths"]["data"]
-
     aftsdb_path = (
-        incoming_data_path / "aftsdb" / "africa_roads_network.gpkg"
+       incoming_data_path / "aftsdb" / "africa_roads_network.gpkg"
     )
     planet_raw_dir = incoming_data_path / "planet_raw"
+
     out_dir = processed_data_path / "planet_roadsurface"
 
     print("loading AfTS-Db edges (whole continent, filter per country in memory)...")

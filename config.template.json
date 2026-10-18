@@ -4,9 +4,7 @@
         "incoming_data": "./incoming",
         "data": "./data",
         "results": "./results",
-        "figures": "./figures",
-        "aftsdb_roads": "./incoming_data/aftsdb_zenodo_17861120/africa_roads_network.gpkg",
-        "planet_raw": "./incoming_data/planet_roadsurface/planet_raw"
+        "figures": "./figures"
     },
     "osm_snapshot": "20260928"
 }
