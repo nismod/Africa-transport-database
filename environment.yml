@@ -3,8 +3,9 @@ channels:
   - conda-forge
   - nodefaults
 dependencies:
-  - python=3.14
+  - python=3.13
   - cartopy
+  - awscli
   - click
   - country_converter
   - curl
@@ -22,18 +23,21 @@ dependencies:
   - openpyxl
   - osmium-tool
   - pandas
+  - pip
   - pip:
       - -e .
+      - snkit @ git+https://github.com/nismod/snkit.git@794b8935055b094b4ec961dcfbd412eae3dee0a1
   - pyarrow
   - pyrosm
+  - pyosmium
   - python-igraph
   - quackosm
   - ruff
+  - rust
   - scikit-learn
   - scipy
   - seaborn
   - shapely
   - bioconda::snakemake
-  - snkit
   - tqdm
   - unzip
