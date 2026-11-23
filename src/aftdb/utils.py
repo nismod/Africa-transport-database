@@ -4,9 +4,9 @@ from math import asin, cos, radians, sin, sqrt
 
 import geopandas as gpd
 import igraph as ig
-import networkx
 import numpy as np
 import pandas as pd
+import snkit
 import snkit.network
 from haversine import haversine
 from scipy.spatial import cKDTree
@@ -103,40 +103,6 @@ def add_iso_code(df, df_id_column, africa_adm0, epsg=4326):
     return m
 
 
-def link_nodes_to_nearest_edge(network, condition=None, tolerance=1e-9):
-    """Link nodes to all edges within some distance"""
-    new_node_geoms = []
-    new_edge_geoms = []
-    for node in tqdm(
-        network.nodes.itertuples(index=False), desc="link", total=len(network.nodes)
-    ):
-        # for each node, find edges within
-        edge = snkit.network.nearest_edge(node.geometry, network.edges)
-        if condition is not None and not condition(node, edge):
-            continue
-        # add nodes at points-nearest
-        point = snkit.network.nearest_point_on_line(node.geometry, edge.geometry)
-        if point != node.geometry:
-            new_node_geoms.append(point)
-            # add edges linking
-            line = LineString([node.geometry, point])
-            new_edge_geoms.append(line)
-
-    new_nodes = snkit.network.matching_gdf_from_geoms(network.nodes, new_node_geoms)
-    all_nodes = snkit.network.concat_dedup([network.nodes, new_nodes])
-
-    new_edges = snkit.network.matching_gdf_from_geoms(network.edges, new_edge_geoms)
-    all_edges = snkit.network.concat_dedup([network.edges, new_edges])
-
-    # split edges as necessary after new node creation
-    unsplit = snkit.network.Network(nodes=all_nodes, edges=all_edges)
-
-    # this step is typically the majority of processing time
-    split = snkit.network.split_edges_at_nodes(unsplit, tolerance=tolerance)
-
-    return split
-
-
 def convert_json_geopandas(df, epsg=4326):
     layer_dict = []
     for key, value in df.items():
@@ -160,27 +126,38 @@ def components(
     from_node_column="from_id",
     to_node_column="to_id",
 ):
-    G = networkx.Graph()
-    G.add_nodes_from(
-        (getattr(n, node_id_column), {"geometry": n.geometry})
-        for n in nodes.itertuples()
+    # Adapt published string/custom-column IDs to the new unsigned-ID API.
+    # Only the label columns are copied back: coordinates, attributes and
+    # published IDs are not rewritten by this representation adapter.
+    index = pd.Index(nodes[node_id_column])
+    if not index.is_unique:
+        raise ValueError("Component labelling requires unique node IDs")
+    source = index.get_indexer(edges[from_node_column])
+    target = index.get_indexer(edges[to_node_column])
+    if (source < 0).any() or (target < 0).any():
+        raise ValueError("Component labelling found unresolved endpoint IDs")
+    network = snkit.Network(
+        nodes=gpd.GeoDataFrame(
+            {"id": np.arange(len(nodes), dtype="uint64")},
+            geometry=nodes.geometry.reset_index(drop=True),
+            crs=nodes.crs,
+        ),
+        edges=gpd.GeoDataFrame(
+            {
+                "id": np.arange(len(edges), dtype="uint64"),
+                "from_id": source.astype("uint64"),
+                "to_id": target.astype("uint64"),
+            },
+            geometry=edges.geometry.reset_index(drop=True),
+            crs=edges.crs,
+        ),
     )
-    G.add_edges_from(
-        (
-            getattr(e, from_node_column),
-            getattr(e, to_node_column),
-            {edge_id_column: getattr(e, edge_id_column), "geometry": e.geometry},
-        )
-        for e in edges.itertuples()
-    )
-    components = networkx.connected_components(G)
-    for num, c in enumerate(components):
-        print(f"Component {num} has {len(c)} nodes")
-        edges.loc[
-            (edges[from_node_column].isin(c) | edges[to_node_column].isin(c)),
-            "component",
-        ] = num
-        nodes.loc[nodes[node_id_column].isin(c), "component"] = num
+    # We only need labels, so keep the library result in its array layout
+    # rather than allocating another full set of Shapely geometries.
+    labelled = snkit.label_components(snkit.to_arrays(network))
+    edges["component"] = labelled.edges.component.to_numpy()
+    nodes["component"] = labelled.nodes.component.to_numpy()
+    print(f"Assigned {labelled.nodes.component.nunique()} connected components")
 
     return edges, nodes
 
@@ -265,7 +242,7 @@ def create_network_from_nodes_and_edges(
     if nodes is not None:
         if snap_distance is not None:
             # network = snkit.network.link_nodes_to_edges_within(network, snap_distance, tolerance=1e-10)
-            network = link_nodes_to_nearest_edge(network, tolerance=1e-9)
+            network = snkit.network.link_nodes_to_nearest_edge(network)
             print("* Done with joining nodes to edges")
         else:
             network = snkit.network.snap_nodes(network)
