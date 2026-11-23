@@ -6,7 +6,7 @@ import click
 import geopandas as gpd
 import numpy as np
 import pandas as pd
-from shapely.geometry import LineString
+from shapely.geometry import LineString, Point
 from tqdm import tqdm
 
 from aftdb.utils import (
@@ -34,20 +34,68 @@ def add_attributes(dataframe, columns_attributes):
     return dataframe
 
 
+def restore_missing_endpoint_nodes(edges, nodes):
+    """Restore omitted base-network nodes using their incident edge endpoints."""
+    missing = (set(edges.source) | set(edges.target)) - set(nodes.oid)
+    coordinates = {}
+    for row in edges.loc[
+        edges.source.isin(missing) | edges.target.isin(missing)
+    ].itertuples():
+        for oid, point in (
+            (row.source, row.geometry.coords[0]),
+            (row.target, row.geometry.coords[-1]),
+        ):
+            if oid not in missing:
+                continue
+            if (
+                oid in coordinates
+                and Point(coordinates[oid]).distance(Point(point)) > 1e-5
+            ):
+                raise ValueError(
+                    f"Conflicting edge endpoint coordinates for missing rail node {oid}"
+                )
+            coordinates[oid] = point
+    if coordinates:
+        recovered = gpd.GeoDataFrame(
+            [
+                {"oid": oid, "geometry": Point(point)}
+                for oid, point in sorted(coordinates.items())
+            ],
+            geometry="geometry",
+            crs=nodes.crs,
+        )
+        nodes = gpd.GeoDataFrame(
+            pd.concat([nodes, recovered], ignore_index=True),
+            geometry="geometry",
+            crs=nodes.crs,
+        )
+        print(f"Restored {len(recovered)} omitted base rail nodes from edge endpoints")
+    return nodes
+
+
 @click.command()
 @click.option("--africa-adm0", required=True, type=click.Path(exists=True))
 @click.option("--africa-railways", required=True, type=click.Path(exists=True))
 @click.option("--africa-rail-nodes", required=True, type=click.Path(exists=True))
 @click.option("--output-network", required=True, type=click.Path())
-@click.option("--corridor-dir", required=True, type=click.Path())
-def main(africa_adm0, africa_railways, africa_rail_nodes, output_network, corridor_dir):
+@click.option("--corridor-dir", required=True, type=click.Path(exists=True))
+@click.option("--project-output-dir", required=True, type=click.Path())
+def main(
+    africa_adm0,
+    africa_railways,
+    africa_rail_nodes,
+    output_network,
+    corridor_dir,
+    project_output_dir,
+):
     """Build the Africa railway network from OSM and corridor project data"""
     epsg_meters = 3395  # To convert geometries to measure distances in meters
 
     # Read a number of rail network files and convert them to networks first
 
     # from the Africa Corridor development dataset
-    rail_paths = corridor_dir
+    rail_paths = project_output_dir
+    os.makedirs(rail_paths, exist_ok=True)
     input_descriptions = [
         {
             "project_name": "Conakry-Kankan Railway",
@@ -192,7 +240,7 @@ def main(africa_adm0, africa_railways, africa_rail_nodes, output_network, corrid
             distance_threshold = inputs["distance_threshold"]
             if inputs["points_file"] is not None:
                 df_points = gpd.read_file(
-                    os.path.join(rail_paths, inputs["points_file"]),
+                    os.path.join(corridor_dir, inputs["points_file"]),
                     layer=inputs["points_layer"],
                 )
                 df_points.columns = map(str.lower, df_points.columns)
@@ -238,7 +286,7 @@ def main(africa_adm0, africa_railways, africa_rail_nodes, output_network, corrid
                 )
             else:
                 df_lines = gpd.read_file(
-                    os.path.join(rail_paths, inputs["lines_file"]),
+                    os.path.join(corridor_dir, inputs["lines_file"]),
                     layer=inputs["lines_layer"],
                 )
 
@@ -384,7 +432,7 @@ def main(africa_adm0, africa_railways, africa_rail_nodes, output_network, corrid
 
     # Other databases
     input_descriptions = [
-        {"project_name": "Guinea Lines", "find_nearest": False},
+        {"project_name": "Conakry-Kankan Railway", "find_nearest": False},
         {"project_name": "Simandou railway project", "find_nearest": False},
         {"project_name": "Togo Rail", "find_nearest": False},
         {"project_name": "Ghana Burkina Faso", "find_nearest": False},
@@ -428,6 +476,7 @@ def main(africa_adm0, africa_railways, africa_rail_nodes, output_network, corrid
             rail_nodes = json.load(fh)
         rail_nodes = convert_json_geopandas(rail_nodes)
         rail_nodes = rail_nodes.to_crs(epsg=4326)
+        rail_nodes = restore_missing_endpoint_nodes(rail_edges, rail_nodes)
         max_node_id = max(rail_nodes.oid.values.tolist())
 
         select_ids = list(
@@ -579,6 +628,8 @@ def main(africa_adm0, africa_railways, africa_rail_nodes, output_network, corrid
                 "source": "from_id",
                 "target": "to_id",
                 "type": "infra",
+                "from_iso_a3": "from_iso3",
+                "to_iso_a3": "to_iso3",
             },
             inplace=True,
         )

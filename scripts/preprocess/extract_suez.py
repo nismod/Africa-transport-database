@@ -26,7 +26,9 @@ def main(waterways, suez_ids, global_ports, output_network):
     suez_canal = waterways_df[waterways_df["osm_id"].isin(suez_ids)]
     # Convert to a topological network
     network = create_network_from_nodes_and_edges(None, suez_canal, "water")
-    edges, nodes = components(network.edges, network.nodes, "node_id")
+    edges, nodes = components(
+        network.edges, network.nodes, "node_id", "edge_id", "from_node", "to_node"
+    )
 
     # Rename nodes to match global nodes layer
     df_global_ports = gpd.read_file(global_ports)
