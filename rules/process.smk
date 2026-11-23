@@ -38,13 +38,14 @@ rule extract_suez:
     the Panama Canal, to refine verschuur_2022_global_ports network.
     """
     input:
+        utils="src/aftdb/utils.py",
         script=f"{PREPROCESS}/extract_suez.py",
-        waterways=f"{INCOMING}/egypt-latest-free.shp/gis_osm_waterways_free_1.shp",
-        suez_ids=f"{INCOMING}/egypt-latest-free.shp/suez_canal_ids.csv",
+        waterways=f"{INCOMING}/osm/egypt-latest-free.shp/gis_osm_waterways_free_1.shp",
+        suez_ids=f"{PREPARATION}/suez/suez_canal_ids.csv",
         global_ports=f"{INCOMING}/verschuur_2022_global_ports/Network/nodes_maritime.gpkg",
     output:
         # Layers "nodes" and "edges" are written into the same GeoPackage.
-        network=f"{INCOMING}/egypt-latest-free.shp/suez_canal_network.gpkg",
+        network=f"{INCOMING}/osm/egypt-latest-free.shp/suez_canal_network.gpkg",
     shell:
         """
         python "{input.script}" \
@@ -64,13 +65,14 @@ rule ports_data_cleaning:
     """Match USGS, corridor and global port datasets into the maritime network.
     """
     input:
+        utils="src/aftdb/utils.py",
         script=f"{PREPROCESS}/ports_data_cleaning.py",
         global_ports=f"{INCOMING}/verschuur_2022_global_ports/Network/nodes_maritime.gpkg",
         usgs_ports=USGS_PORTS,
         corridor_db=CORRIDOR_DB,
         africa_adm0=AFRICA_ADM0,
-        maritime_edges=f"{INCOMING}/ports/edges_maritime_corrected.gpkg",
-        suez_network=f"{INCOMING}/suez_canal_network.gpkg",
+        maritime_edges=f"{PREPARATION}/ports/edges_maritime_corrected.gpkg",
+        suez_network=f"{INCOMING}/osm/egypt-latest-free.shp/suez_canal_network.gpkg",
     output:
         global_network=f"{DATA}/infrastructure/global_maritime_network.gpkg",
         africa_network=f"{DATA}/infrastructure/africa_maritime_network.gpkg",
@@ -91,12 +93,13 @@ rule ports_data_cleaning:
 rule ports_new_merge:
     """Merge the 2025 IMF PortWatch port statistics into the maritime network."""
     input:
+        utils="src/aftdb/utils.py",
         script=f"{PREPROCESS}/ports_new_merge.py",
         global_network=f"{DATA}/infrastructure/global_maritime_network.gpkg",
         ports_2025=f"{INCOMING}/portwatch/Ports.shp",
-        port_calls=f"{INCOMING}/portwatch/port_calls_average_2019-2024.csv",
-        port_capacity=f"{INCOMING}/portwatch/port_capacity_called_average_2019-2024.csv",
-        port_turnaround=f"{INCOMING}/portwatch/port_turn_around_time_average_2019-2024.csv",
+        port_calls=f"{PREPARATION}/portwatch/port_calls_average_2019-2024.csv",
+        port_capacity=f"{PREPARATION}/portwatch/port_capacity_called_average_2019-2024.csv",
+        port_turnaround=f"{PREPARATION}/portwatch/port_turn_around_time_average_2019-2024.csv",
     output:
         global_network=f"{DATA}/infrastructure/global_maritime_network_PROVA_NEW1.gpkg",
         africa_network=f"{DATA}/infrastructure/africa_maritime_network_PROVA_NEW1.gpkg",
@@ -118,7 +121,7 @@ rule merged_points_v2:
     input:
         script=f"{PREPROCESS}/Merged points-v2.py",
         usgs_ports=USGS_PORTS,
-        global_ports=f"{INCOMING}/ports/nodes_maritime.gpkg",
+        global_ports=f"{INCOMING}/verschuur_2022_global_ports/Network/nodes_maritime.gpkg",
         corridor_db=CORRIDOR_DB,
         world_boundaries=NE_110M_COUNTRIES,
     output:
@@ -143,8 +146,9 @@ rule merged_points_v2:
 rule sample_code_from_ports_africa:
     """Attach the non-intersected port points to the Africa port network."""
     input:
+        utils="src/aftdb/utils.py",
         script=f"{PREPROCESS}/sample_code_from_ports_africa.py",
-        africa_ports=f"{INCOMING}/ports/africa_ports.gpkg",
+        africa_ports=f"{PREPARATION}/ports/africa_ports.gpkg",
         non_intersected=f"{DATA}/non_intersected_from_merged.gpkg",
     output:
         modified=f"{DATA}/africa_ports_modified.gpkg",
@@ -186,7 +190,7 @@ rule economic:
         usgs_ports=USGS_PORTS,
         ports_weight=f"{INCOMING}/verschuur_2022_global_ports/Port_statistics/port_locations_weight.csv",
         ports_value=f"{INCOMING}/verschuur_2022_global_ports/Port_statistics/port_locations_value.csv",
-        ports_utilization=f"{INCOMING}/verschuur_2022_global_ports/Port_statistics/port_utilization.csv",
+        ports_utilization=f"{PREPARATION}/ports/port_utilization.csv",
         merged_csv=f"{DATA}/merged_with_iso2.csv",
     output:
         weightvalues=f"{DATA}/ports_weightvalues.csv",
@@ -212,11 +216,11 @@ rule port_cargo_attributes:
     """Derive traded commodities and annual capacities per port."""
     input:
         script=f"{PREPROCESS}/port_cargo_attributes.py",
-        port_matches=f"{INCOMING}/ports/all_ports_matches.xlsx",
+        port_matches=f"{PREPARATION}/ports/all_ports_matches.xlsx",
         corridor_db=CORRIDOR_DB,
         usgs_ports=USGS_PORTS,
         global_network=f"{DATA}/infrastructure/global_maritime_network.gpkg",
-        port_utilisation=f"{DATA}/port_statistics/port_utilization.csv",
+        port_utilisation=f"{PREPARATION}/ports/port_utilization.csv",
     output:
         vessel_capacities=f"{DATA}/port_statistics/port_vessel_types_and_capacities.csv",
         commodities=f"{DATA}/port_statistics/port_known_commodities_traded.csv",
@@ -239,49 +243,35 @@ rule port_cargo_attributes:
 
 
 rule rail_data_cleaning:
-    """Build the Africa railway network from OSM and corridor project data.
-
-    NOTE: This script is an example case where we have an existing network and
-    we want to add new nodes and edges to it. It could be used in other
-    projects as well
-
-    Step one converts each rail project into a per-project GeoPackage inside the
-    ``africa_corridor_developments`` folder; step two merges those with the
-    Africa rail network.
-
-    Note that step two reads ``guinea_lines.gpkg`` while step one writes the
-    same project out as ``conakry-kankan_railway.gpkg``, so that input has to
-    be supplied, or perhaps renamed. It might be possible that
-    guinea_lines.gpkg is the original file, while was modified to create
-    conakry-kankan_railway.gpkg.
-    """
+    """Build project intermediates in working data, then merge the rail network."""
     input:
+        utils="src/aftdb/utils.py",
         script=f"{PREPROCESS}/rail_data_cleaning.py",
         africa_adm0=AFRICA_ADM0,
-        guinea_rail=f"{INCOMING}/africa_corridor_developments/guinea_rail.shp",
-        simandou=f"{INCOMING}/africa_corridor_developments/17D.1.gpkg",
-        togo=f"{INCOMING}/africa_corridor_developments/togo_lines.gpkg",
-        team=f"{INCOMING}/africa_corridor_developments/Team.gpkg",
-        dar_es=f"{INCOMING}/africa_corridor_developments/Dar_es.gpkg",
-        eastafrica=f"{INCOMING}/africa_corridor_developments/eastafrica_rail.gpkg",
-        kinshasa=f"{INCOMING}/africa_corridor_developments/kinsasha_rail.gpkg",
-        tanzania_sgr=f"{INCOMING}/africa_corridor_developments/tanzania_sgr_lines.gpkg",
-        guinea_lines=f"{INCOMING}/africa_corridor_developments/guinea_lines.gpkg",
+        guinea_rail=f"{PREPARATION}/rail_projects/guinea_rail.shp",
+        simandou=f"{PREPARATION}/rail_projects/17D.1.gpkg",
+        togo=f"{PREPARATION}/rail_projects/togo_lines.gpkg",
+        team=f"{PREPARATION}/rail_projects/Team.gpkg",
+        dar_es=f"{PREPARATION}/rail_projects/Dar_es.gpkg",
+        eastafrica=f"{PREPARATION}/rail_projects/eastafrica_rail.gpkg",
+        kinshasa=f"{PREPARATION}/rail_projects/kinsasha_rail.gpkg",
+        tanzania_sgr=f"{PREPARATION}/rail_projects/tanzania_sgr_lines.gpkg",
         africa_railways=f"{INCOMING}/africa_rail_network/network_data/africa_railways.gpkg",
         africa_rail_nodes=f"{INCOMING}/africa_rail_network/network_data/africa_rail_nodes.geojson",
     output:
-        conakry=f"{INCOMING}/africa_corridor_developments/conakry-kankan_railway.gpkg",
-        simandou=f"{INCOMING}/africa_corridor_developments/simandou_railway_project.gpkg",
-        togo=f"{INCOMING}/africa_corridor_developments/togo_rail.gpkg",
-        ghana_burkina=f"{INCOMING}/africa_corridor_developments/ghana_burkina_faso.gpkg",
-        isaka=f"{INCOMING}/africa_corridor_developments/isaka_kigali_gitega_railway.gpkg",
-        eastafrica=f"{INCOMING}/africa_corridor_developments/east_africa_railway.gpkg",
-        kinshasa=f"{INCOMING}/africa_corridor_developments/kinshasa_ilebo_railway.gpkg",
-        tanzania_sgr=f"{INCOMING}/africa_corridor_developments/tanzania_standard_gauge_railway.gpkg",
-        standard_gauge=f"{INCOMING}/africa_corridor_developments/standard_gauge_railway.gpkg",
-        network=f"{DATA}/infrastructure/africa_railways_network.gpkg",
+        conakry=f"{DATA}/rail_projects/conakry-kankan_railway.gpkg",
+        simandou=f"{DATA}/rail_projects/simandou_railway_project.gpkg",
+        togo=f"{DATA}/rail_projects/togo_rail.gpkg",
+        ghana_burkina=f"{DATA}/rail_projects/ghana_burkina_faso.gpkg",
+        isaka=f"{DATA}/rail_projects/isaka_kigali_gitega_railway.gpkg",
+        eastafrica=f"{DATA}/rail_projects/east_africa_railway.gpkg",
+        kinshasa=f"{DATA}/rail_projects/kinshasa_ilebo_railway.gpkg",
+        tanzania_sgr=f"{DATA}/rail_projects/tanzania_standard_gauge_railway.gpkg",
+        standard_gauge=f"{DATA}/rail_projects/standard_gauge_railway.gpkg",
+        network=f"{DATA}/infrastructure/africa_railways_network_uncurated.gpkg",
     params:
-        corridor_dir=f"{INCOMING}/africa_corridor_developments",
+        corridor_dir=f"{PREPARATION}/rail_projects",
+        project_output_dir=f"{DATA}/rail_projects",
     shell:
         """
         python "{input.script}" \
@@ -289,7 +279,28 @@ rule rail_data_cleaning:
             --africa-railways "{input.africa_railways}" \
             --africa-rail-nodes "{input.africa_rail_nodes}" \
             --corridor-dir "{params.corridor_dir}" \
+            --project-output-dir "{params.project_output_dir}" \
             --output-network "{output.network}"
+        """
+
+
+rule apply_curated_network_edits:
+    """Replay small, guarded authored edits from the staged v3 recipe."""
+    input:
+        script=f"{PREPROCESS}/apply_manual_edits.py",
+        edits=f"{PREPARATION}/manual_edits/legacy_edits.json",
+        network=f"{DATA}/infrastructure/africa_{{mode}}_network_uncurated.gpkg",
+    output:
+        network=f"{DATA}/infrastructure/africa_{{mode}}_network.gpkg",
+        report=f"{RESULTS}/{{mode}}-manual-edits.json",
+    wildcard_constraints:
+        mode="railways|iww",
+    resources:
+        mem_mb=4000,
+    shell:
+        """
+        python {input.script:q} --network {input.network:q} --edits {input.edits:q} \
+            --mode {wildcards.mode:q} --output-network {output.network:q} --report {output.report:q}
         """
 
 
@@ -298,7 +309,7 @@ rule rails_costs:
     input:
         script=f"{PREPROCESS}/rails_costs.py",
         rail_network=f"{DATA}/infrastructure/africa_railways_network.gpkg",
-        costs=f"{INCOMING}/Rail_Costs.xlsx",
+        costs=f"{PREPARATION}/costs/Rail_Costs.xlsx",
     output:
         costs=f"{DATA}/infrastructure/africa_rails_costs.csv",
     shell:
@@ -315,6 +326,109 @@ rule rails_costs:
 # ---------------------------------------------------------------------------
 
 
+# Match the thirteen normalized highway classes in the archived preparation.
+# Link variants retain their parent classification during topology creation.
+ROAD_HIGHWAY_CLASSES = [
+    "motorway", "trunk", "primary", "secondary", "tertiary", "unclassified",
+    "residential", "track", "service", "construction", "living_street", "services", "escape",
+]
+ROAD_HIGHWAY_LINKS = [f"{name}_link" for name in (
+    "motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential",
+)]
+
+
+rule filter_osm_roads:
+    """Retain the detailed road classes used in the archived preparation."""
+    input:
+        pbf=OSM_AFRICA_PBF,
+    output:
+        pbf=f"{INCOMING}/osm/africa-roads-{OSM_SNAPSHOT}.osm.pbf",
+        info=f"{RESULTS}/osm-roads-info.json",
+    params:
+        expression="w/highway=" + ",".join(ROAD_HIGHWAY_CLASSES + ROAD_HIGHWAY_LINKS),
+    shell:
+        """
+        osmium tags-filter {input.pbf:q} {params.expression:q} \
+            --overwrite --output {output.pbf:q}
+        osmium fileinfo --extended --json {output.pbf:q} > {output.info:q}
+        """
+
+
+rule osm_road_references:
+    """Cache shared OSM references independently of geometry conversion."""
+    input:
+        script=f"{PREPROCESS}/osm_road_references.py",
+        helper="src/aftdb/osm.py",
+        pbf=f"{INCOMING}/osm/africa-roads-{OSM_SNAPSHOT}.osm.pbf",
+    output:
+        references=f"{DATA}/road_topology/shared_nodes.parquet",
+        info=f"{DATA}/road_topology/reference_counts.json",
+    resources:
+        mem_mb=64000,
+    shell:
+        """
+        python -u {input.script:q} --pbf {input.pbf:q} \
+            --output-references {output.references:q} --output-info {output.info:q}
+        """
+
+
+rule osm_road_network:
+    """Build the initial road topology from the configured OSM snapshot."""
+    input:
+        script=f"{PREPROCESS}/osm_road_network.py",
+        helper="src/aftdb/osm.py",
+        references=f"{DATA}/road_topology/shared_nodes.parquet",
+        pbf=f"{INCOMING}/osm/africa-roads-{OSM_SNAPSHOT}.osm.pbf",
+        countries=BASEMAP_COUNTRIES,
+    output:
+        edges=temp(f"{INCOMING}/africa_roads/edges_with_topology.gpq"),
+        nodes=temp(f"{INCOMING}/africa_roads/nodes_with_topology.gpq"),
+    threads: 8
+    resources:
+        mem_mb=32000,
+    shell:
+        """
+        RAYON_NUM_THREADS=1 python {input.script:q} --pbf {input.pbf:q} --countries {input.countries:q} \
+            --references {input.references:q} --processes {threads} \
+            --output-edges {output.edges:q} --output-nodes {output.nodes:q}
+        """
+
+
+rule road_country_codes:
+    """Normalize administrative country labels before connecting transport modes."""
+    input:
+        script=f"{PREPROCESS}/road_country_codes.py",
+        edges=f"{INCOMING}/africa_roads/edges_with_topology.gpq",
+        nodes=f"{INCOMING}/africa_roads/nodes_with_topology.gpq",
+    output:
+        edges=f"{DATA}/road_topology/edges.parquet",
+        nodes=f"{DATA}/road_topology/nodes.parquet",
+    resources:
+        mem_mb=2000,
+    shell:
+        """
+        python {input.script:q} --edges {input.edges:q} --nodes {input.nodes:q} \
+            --output-edges {output.edges:q} --output-nodes {output.nodes:q}
+        """
+
+
+rule road_country_cache:
+    """Create bounded-size country inputs for road connectivity processing."""
+    input:
+        script=f"{PREPROCESS}/road_country_cache.py",
+        edges=f"{DATA}/road_topology/edges.parquet",
+        nodes=f"{DATA}/road_topology/nodes.parquet",
+    output:
+        cache=directory(f"{DATA}/road_topology/countries"),
+    resources:
+        mem_mb=20000,
+    shell:
+        """
+        python {input.script:q} --edges {input.edges:q} --nodes {input.nodes:q} \
+            --output-directory {output.cache:q}
+        """
+
+
 rule road_connectivity:
     """Connect points of interest to the OSM road network (README step 1-5).
 
@@ -325,18 +439,22 @@ rule road_connectivity:
     points of interest. May be a general task to extract?
     """
     input:
+        utils="src/aftdb/utils.py",
         script=f"{PREPROCESS}/road_connectivity.py",
-        population=f"{DATA}/admin_boundaries/un_urban_population/un_pop_df.gpkg",
-        airports=f"{DATA}/infrastructure/africa_airport_network.gpkg",
-        maritime=f"{DATA}/infrastructure/africa_maritime_network.gpkg",
+        population=f"{PREPARATION}/admin_boundaries/un_pop_df.gpkg",
+        airports=f"{DATA}/infrastructure/africa_airport_network_rev.gpkg",
+        maritime=f"{DATA}/infrastructure/africa_maritime_network_PROVA_NEW1.gpkg",
         iww=f"{DATA}/infrastructure/africa_iww_network.gpkg",
         railways=f"{DATA}/infrastructure/africa_railways_network.gpkg",
-        road_edges=f"{INCOMING}/africa_roads/edges_with_topology.gpq",
-        road_nodes=f"{INCOMING}/africa_roads/nodes_with_topology.gpq",
+        road_edges=f"{DATA}/road_topology/edges.parquet",
+        road_nodes=f"{DATA}/road_topology/nodes.parquet",
+        country_cache=f"{DATA}/road_topology/countries",
     output:
         nodes=f"{DATA}/infrastructure/africa_roads_nodes.geoparquet",
         edges=f"{DATA}/infrastructure/africa_roads_edges.geoparquet",
         main_roads=f"{INCOMING}/africa_roads/africa_main_roads.gpkg",
+    resources:
+        mem_mb=48000,
     shell:
         """
         python "{input.script}" \
@@ -347,6 +465,7 @@ rule road_connectivity:
             --railways "{input.railways}" \
             --road-edges "{input.road_edges}" \
             --road-nodes "{input.road_nodes}" \
+            --road-country-cache "{input.country_cache}" \
             --output-nodes "{output.nodes}" \
             --output-edges "{output.edges}" \
             --output-main-roads "{output.main_roads}"
@@ -360,10 +479,11 @@ rule road_corridors_primary_roads:
     on shortest-paths over start and end points.
     """
     input:
+        utils="src/aftdb/utils.py",
         script=f"{PREPROCESS}/road_corridors_primary_roads.py",
         road_edges=f"{DATA}/infrastructure/africa_roads_edges.geoparquet",
         road_nodes=f"{DATA}/infrastructure/africa_roads_nodes.geoparquet",
-        corridors=f"{INCOMING}/road_corridors.xlsx",
+        corridors=f"{PREPARATION}/corridors/road_corridors.xlsx",
     output:
         nodes=f"{DATA}/infrastructure/africa_roads_nodes_withcorridors.geoparquet",
         edges=f"{DATA}/infrastructure/africa_roads_edges_withcorridors.geoparquet",
@@ -378,59 +498,62 @@ rule road_corridors_primary_roads:
         """
 
 
-rule road_corridors_ns_corridor:
-    """Route the Lobito corridor over the AGO/COD/ZMB road network.
+CORRIDOR_COUNTRIES = {
+    "Lobito": ["AGO", "COD", "ZMB"],
+    "TA": ["TUN", "DZA"],
+    "TSH": ["NGA", "NER", "TCD"],
+    "NS": ["ZMB", "MWI"],
+    "MDG": ["MDG"],
+}
 
-    Despite the file name, this script reads ``Lobito_corridor.xlsx`` and writes
-    the ``PROVA_Lobito_corridor`` layers.
-    """
+
+rule road_corridors_ns_corridor:
+    """Generate each supplementary corridor from its source waypoints."""
     input:
+        utils="src/aftdb/utils.py",
         script=f"{PREPROCESS}/road_corridors_NS_corridor.py",
-        road_edges=f"{INCOMING}/africa_roads/edges_with_topology.geoparquet",
-        road_nodes=f"{INCOMING}/africa_roads/nodes_with_topology.geoparquet",
-        corridor=f"{INCOMING}/Lobito_corridor.xlsx",
+        road_edges=f"{DATA}/road_topology/edges.parquet",
+        road_nodes=f"{DATA}/road_topology/nodes.parquet",
+        corridor=f"{PREPARATION}/corridors/{{corridor}}_corridor.xlsx",
     output:
-        nodes=f"{DATA}/infrastructure/africa_roads_nodes_PROVA_Lobito_corridor.geoparquet",
-        edges=f"{DATA}/infrastructure/africa_roads_edges_PROVA_Lobito_corridor.geoparquet",
+        nodes=f"{DATA}/infrastructure/africa_roads_nodes_PROVA_{{corridor}}_corridor.geoparquet",
+        edges=f"{DATA}/infrastructure/africa_roads_edges_PROVA_{{corridor}}_corridor.geoparquet",
+    wildcard_constraints:
+        corridor="Lobito|TA|TSH|NS|MDG",
+    params:
+        countries=lambda wildcards: " ".join(
+            "--country " + code for code in CORRIDOR_COUNTRIES[wildcards.corridor]
+        ),
+    resources:
+        mem_mb=8000,
     shell:
         """
-        python "{input.script}" \
-            --road-edges "{input.road_edges}" \
-            --road-nodes "{input.road_nodes}" \
-            --corridor "{input.corridor}" \
-            --output-nodes "{output.nodes}" \
-            --output-edges "{output.edges}"
+        python {input.script:q} --road-edges {input.road_edges:q} \
+            --road-nodes {input.road_nodes:q} --corridor {input.corridor:q} \
+            {params.countries} --output-nodes {output.nodes:q} \
+            --output-edges {output.edges:q}
         """
 
 
 rule road_adjustments:
-    """Merge the per-corridor road extracts into the final road network.
-
-    Only the edge layers are read: the filter that used the matching node layers
-    was commented out, so those are no longer inputs.
-
-    This script also writes the ``nodes`` and ``edges`` layers of
-
-        {DATA}/infrastructure/africa_roads_network.gpkg
-
-    but that file is re-written by ``costs_columns`` and then ``road_processing``,
-    so it is declared as the output of ``road_processing`` only - two jobs in one
-    workflow may not write the same file.
-    """
+    """Merge corridor extracts, preserving the network before column cleanup."""
     input:
+        utils="src/aftdb/utils.py",
         script=f"{PREPROCESS}/RoadAdjustments.py",
         lobito_edges=f"{DATA}/infrastructure/africa_roads_edges_PROVA_Lobito_corridor.geoparquet",
         ta_edges=f"{DATA}/infrastructure/africa_roads_edges_PROVA_TA_corridor.geoparquet",
         tsh_edges=f"{DATA}/infrastructure/africa_roads_edges_PROVA_TSH_corridor.geoparquet",
         ns_edges=f"{DATA}/infrastructure/africa_roads_edges_PROVA_NS_corridor.geoparquet",
-        mdg_edges=f"{DATA}/infrastructure/africa_roads_edges_PROVA_MDG.geoparquet",
+        mdg_edges=f"{DATA}/infrastructure/africa_roads_edges_PROVA_MDG_corridor.geoparquet",
         road_edges=f"{DATA}/infrastructure/africa_roads_edges_withcorridors.geoparquet",
         road_nodes=f"{DATA}/infrastructure/africa_roads_nodes_withcorridors.geoparquet",
+        original_nodes=f"{DATA}/road_topology/nodes.parquet",
     output:
         nodes=f"{DATA}/infrastructure/africa_roads_nodes_FINAL.geoparquet",
         edges=f"{DATA}/infrastructure/africa_roads_edges_FINAL.geoparquet",
-    params:
-        network=f"{DATA}/infrastructure/africa_roads_network.gpkg",
+        network=f"{DATA}/infrastructure/africa_roads_network_adjusted.gpkg",
+    resources:
+        mem_mb=16000,
     shell:
         """
         python "{input.script}" \
@@ -441,35 +564,32 @@ rule road_adjustments:
             --mdg-edges "{input.mdg_edges}" \
             --road-edges "{input.road_edges}" \
             --road-nodes "{input.road_nodes}" \
+            --additional-road-nodes "{input.original_nodes}" \
             --output-nodes "{output.nodes}" \
             --output-edges "{output.edges}" \
-            --output-network "{params.network}"
+            --output-network "{output.network}"
         """
 
 
 rule costs_columns:
-    """Tidy the road node/edge columns and cap the lane count.
-
-    As well as the GeoPackage declared below, this script rewrites its two
-    inputs in place:
-
-        {DATA}/infrastructure/africa_roads_nodes_FINAL.geoparquet
-        {DATA}/infrastructure/africa_roads_edges_FINAL.geoparquet
-
-    Those two files are deliberately left out of ``output``. Need to be named
-    something different at each stage, order needs confirming.
-    """
+    """Tidy road columns into separate intermediate files."""
     input:
         script=f"{PREPROCESS}/costs_columns.py",
         nodes=f"{DATA}/infrastructure/africa_roads_nodes_FINAL.geoparquet",
         edges=f"{DATA}/infrastructure/africa_roads_edges_FINAL.geoparquet",
     output:
-        network=f"{DATA}/infrastructure/africa_roads_network.gpkg",
+        nodes=f"{DATA}/infrastructure/africa_roads_nodes_cleaned.geoparquet",
+        edges=f"{DATA}/infrastructure/africa_roads_edges_cleaned.geoparquet",
+        network=f"{DATA}/infrastructure/africa_roads_network_cleaned.gpkg",
+    resources:
+        mem_mb=16000,
     shell:
         """
         python "{input.script}" \
             --nodes "{input.nodes}" \
             --edges "{input.edges}" \
+            --output-nodes "{output.nodes}" \
+            --output-edges "{output.edges}" \
             --output-network "{output.network}"
         """
 
@@ -478,13 +598,17 @@ rule road_processing:
     """Infer paved status, surface material and asset type for road edges."""
     input:
         script=f"{PREPROCESS}/road_processing.py",
-        edges=f"{DATA}/infrastructure/africa_roads_edges_FINAL.geoparquet",
+        edges=f"{DATA}/infrastructure/africa_roads_edges_cleaned.geoparquet",
+        nodes=f"{DATA}/infrastructure/africa_roads_nodes_cleaned.geoparquet",
     output:
         edges=f"{DATA}/infrastructure/africa_roads_edges_FINAL_last.geoparquet",
         network=f"{DATA}/infrastructure/africa_roads_network.gpkg",
+    resources:
+        mem_mb=16000,
     shell:
         """
         python "{input.script}" \
+            --nodes "{input.nodes}" \
             --edges "{input.edges}" \
             --output-edges "{output.edges}" \
             --output-network "{output.network}"
@@ -496,7 +620,7 @@ rule corridors_costs:
     input:
         script=f"{PREPROCESS}/corridors_costs.py",
         road_network=f"{DATA}/infrastructure/africa_roads_network.gpkg",
-        costs=f"{INCOMING}/Roads_Costs.xlsx",
+        costs=f"{PREPARATION}/costs/Roads_Costs.xlsx",
     output:
         merged_costs=f"{DATA}/infrastructure/merged_costs_data.csv",
         corridor_costs=f"{DATA}/infrastructure/africa_corridors_costs.csv",
@@ -534,6 +658,25 @@ rule stats_rail_roads:
 # ---------------------------------------------------------------------------
 
 
+rule airport_network:
+    """Create the initial route network from World Bank points and flows."""
+    input:
+        script=f"{PREPROCESS}/airport_network.py",
+        locations=f"{INCOMING}/world_bank_2023_airports/airport_volume_airport_locations.csv",
+        flows=f"{INCOMING}/world_bank_2023_airports/airport_flows.shp",
+        ourairports=f"{INCOMING}/airports/africa_airports_ourairport.gpkg",
+        edits=f"{PREPARATION}/manual_edits/legacy_edits.json",
+    output:
+        network=f"{DATA}/infrastructure/africa_airport_network.gpkg",
+    shell:
+        """
+        python {input.script:q} --locations {input.locations:q} \
+            --flows {input.flows:q} --ourairports {input.ourairports:q} \
+            --legacy-edits {input.edits:q} \
+            --output-network {output.network:q}
+        """
+
+
 rule airports_data_cleaning:
     """Rebuild airport route geometries and attach origin/destination ISO3."""
     input:
@@ -554,7 +697,7 @@ rule ourairports_data_layer:
     input:
         script=f"{PREPROCESS}/ourairports_data_layer.py",
         ourairports=f"{INCOMING}/airports/africa_airports_ourairport.gpkg",
-        airport_network=f"{DATA}/infrastructure/africa_airport_network.gpkg",
+        airport_network=f"{DATA}/infrastructure/africa_airport_network_last.gpkg",
     output:
         ourairports=f"{DATA}/infrastructure/africa_airport_ourairport.gpkg",
         network=f"{DATA}/infrastructure/africa_airport_network_rev.gpkg",
@@ -576,13 +719,14 @@ rule ourairports_data_layer:
 rule inland_waterways_cleaning:
     """Build the inland waterway network from IWW ports, lakes and rivers."""
     input:
+        utils="src/aftdb/utils.py",
         script=f"{PREPROCESS}/inland_waterways_cleaning.py",
-        iww_ports=f"{INCOMING}/IWW_ports/africa_IWW_ports.xlsx",
+        iww_ports=f"{PREPARATION}/IWW_ports/africa_IWW_ports.xlsx",
         congo_rivers=f"{INCOMING}/IWW_ports/edges_port_IWW_af.gpkg",
         south_sudan=f"{INCOMING}/IWW_ports/hotosm_ssd_waterways.gpkg",
         africa_adm0=AFRICA_ADM0,
     output:
-        network=f"{DATA}/infrastructure/africa_iww_network.gpkg",
+        network=f"{DATA}/infrastructure/africa_iww_network_uncurated.gpkg",
     shell:
         """
         python "{input.script}" \
@@ -594,42 +738,65 @@ rule inland_waterways_cleaning:
         """
 
 
-rule africa_inland_waterways:
-    """Build the inland waterway network from the OSM rivers extract.
-
-    Three steps in one script: turn the waterways extract into a network, keep
-    the large connected rivers and snap the IWW ports onto them, then route
-    between the ports and drop the reaches that connect nothing. The two
-    intermediate river networks are written back into ``Africa_osm_rivers``
-    alongside the extract they come from.
-
-    Steps one and two were switched off in the script with a ``step = False``
-    flag - "this step takes a lot of time, so we have set it to false after
-    running it once". Snakemake skips the whole rule when its outputs are up to
-    date, so the flags are gone and all three steps run.
-    """
+rule iww_rivers:
+    """Build the river topology once, independently of port and routing edits."""
     input:
-        script=f"{PREPROCESS}/africa_inland_waterways.py",
-        waterways=f"{INCOMING}/Africa_osm_rivers/OpenStreetMap_Waterways_for_Africa.geoparquet",
-        iww_ports=f"{INCOMING}/IWW_ports/africa_IWW_ports.xlsx",
-        africa_adm0=AFRICA_ADM0,
+        utils="src/aftdb/utils.py",
+        script=f"{PREPROCESS}/iww_rivers.py",
+        helper="src/aftdb/iww.py",
+        waterways=f"{INCOMING}/osm/osm_waterways_africa.geoparquet",
     output:
-        river_edges=f"{INCOMING}/Africa_osm_rivers/africa_river_edges.geoparquet",
-        river_nodes=f"{INCOMING}/Africa_osm_rivers/africa_river_nodes.geoparquet",
-        network_edges=f"{INCOMING}/Africa_osm_rivers/africa_network_edges.geoparquet",
-        network_nodes=f"{INCOMING}/Africa_osm_rivers/africa_network_nodes.geoparquet",
-        network=f"{DATA}/infrastructure/africa_iww_network.gpkg",
+        edges=f"{DATA}/iww/africa_river_edges.geoparquet",
+        nodes=f"{DATA}/iww/africa_river_nodes.geoparquet",
+    threads: 8
+    resources:
+        mem_mb=32000,
     shell:
         """
-        python "{input.script}" \
-            --waterways "{input.waterways}" \
-            --iww-ports "{input.iww_ports}" \
-            --africa-adm0 "{input.africa_adm0}" \
-            --output-river-edges "{output.river_edges}" \
-            --output-river-nodes "{output.river_nodes}" \
-            --output-network-edges "{output.network_edges}" \
-            --output-network-nodes "{output.network_nodes}" \
-            --output-network "{output.network}"
+        RAYON_NUM_THREADS={threads} python -u {input.script:q} --waterways {input.waterways:q} \
+            --output-river-edges {output.edges:q} --output-river-nodes {output.nodes:q}
+        """
+
+
+rule iww_ports:
+    """Attach port locations and known lake connections to the rivers."""
+    input:
+        utils="src/aftdb/utils.py",
+        script=f"{PREPROCESS}/iww_ports.py",
+        helper="src/aftdb/iww.py",
+        river_edges=f"{DATA}/iww/africa_river_edges.geoparquet",
+        ports=f"{PREPARATION}/IWW_ports/africa_IWW_ports.xlsx",
+    output:
+        edges=f"{DATA}/iww/africa_network_edges.geoparquet",
+        nodes=f"{DATA}/iww/africa_network_nodes.geoparquet",
+    threads: 4
+    resources:
+        mem_mb=16000,
+    shell:
+        """
+        RAYON_NUM_THREADS={threads} python -u {input.script:q} --river-edges {input.river_edges:q} \
+            --iww-ports {input.ports:q} --output-network-edges {output.edges:q} \
+            --output-network-nodes {output.nodes:q}
+        """
+
+
+rule africa_inland_waterways:
+    """Retain the river and lake routes connecting ports."""
+    input:
+        utils="src/aftdb/utils.py",
+        script=f"{PREPROCESS}/africa_inland_waterways.py",
+        helper="src/aftdb/iww.py",
+        edges=f"{DATA}/iww/africa_network_edges.geoparquet",
+        nodes=f"{DATA}/iww/africa_network_nodes.geoparquet",
+        africa_adm0=AFRICA_ADM0,
+    output:
+        network=f"{DATA}/infrastructure/africa_iww_network_uncurated.gpkg",
+    resources:
+        mem_mb=8000,
+    shell:
+        """
+        python -u {input.script:q} --network-edges {input.edges:q} --network-nodes {input.nodes:q} \
+            --africa-adm0 {input.africa_adm0:q} --output-network {output.network:q}
         """
 
 
@@ -641,9 +808,10 @@ rule africa_inland_waterways:
 rule multi_modal_edges_creation:
     """Create the inter-modal links between sea, IWW, rail, air and road."""
     input:
+        utils="src/aftdb/utils.py",
         script=f"{PREPROCESS}/multi_modal_edges_creation.py",
-        airports=f"{DATA}/infrastructure/africa_airport_network.gpkg",
-        maritime=f"{DATA}/infrastructure/africa_maritime_network.gpkg",
+        airports=f"{DATA}/infrastructure/africa_airport_network_rev.gpkg",
+        maritime=f"{DATA}/infrastructure/africa_maritime_network_PROVA_NEW1.gpkg",
         iww=f"{DATA}/infrastructure/africa_iww_network.gpkg",
         railways=f"{DATA}/infrastructure/africa_railways_network.gpkg",
         road_nodes=f"{DATA}/infrastructure/africa_roads_nodes_FINAL.geoparquet",
@@ -686,7 +854,8 @@ rule source_column:
     """Add the data-source citation column to every published network layer."""
     input:
         script=f"{PREPROCESS}/source_column.py",
-        maritime=f"{DATA}/infrastructure/africa_maritime_network.gpkg",
+        edits=f"{PREPARATION}/manual_edits/legacy_edits.json",
+        maritime=f"{DATA}/infrastructure/africa_maritime_network_PROVA_NEW1.gpkg",
         airports=f"{DATA}/infrastructure/africa_airport_network_rev.gpkg",
         multimodal=f"{DATA}/infrastructure/africa_multimodal_rev.gpkg",
         roads=f"{DATA}/infrastructure/africa_roads_network.gpkg",
@@ -699,9 +868,15 @@ rule source_column:
         roads=f"{DATA}/infrastructure/africa_roads_network_withsources.gpkg",
         railways=f"{DATA}/infrastructure/africa_railways_network_withsources.gpkg",
         iww=f"{DATA}/infrastructure/africa_iww_network_withsources.gpkg",
+    params:
+        osm_snapshot=OSM_SNAPSHOT,
+    resources:
+        mem_mb=24000,
     shell:
         """
         python "{input.script}" \
+            --osm-snapshot "{params.osm_snapshot}" \
+            --legacy-edits {input.edits:q} \
             --maritime "{input.maritime}" \
             --airports "{input.airports}" \
             --multimodal "{input.multimodal}" \

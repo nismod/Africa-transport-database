@@ -9,6 +9,11 @@ The workflow is split into stages, one rule file per stage:
 
 """
 import os
+from datetime import datetime
+
+# Native snkit uses Rayon rather than SNKIT_PROCESSES. Default to one native
+# thread per job; rules with an explicit thread budget override this value.
+os.environ.setdefault("RAYON_NUM_THREADS", "1")
 
 if not config:
     configfile: "config.json"
@@ -17,6 +22,7 @@ if not config:
 # normpath drops any "./" prefix, which snakemake warns about on every path
 PATHS = {key: os.path.normpath(value) for key, value in config["paths"].items()}
 INCOMING = PATHS["incoming_data"]
+PREPARATION = f"{INCOMING}/opsis_aftdb_preparation"
 DATA = PATHS["data"]
 FIGURES = PATHS["figures"]
 RESULTS = PATHS["results"]
@@ -44,30 +50,47 @@ CORRIDOR_DB = (
     f"{INCOMING}/africa_corridor_developments/"
     "AfricanDevelopmentCorridorDatabase2022.gpkg"
 )
-NE_110M_COUNTRIES = f"{INCOMING}/ports/ne_110m_admin_0_countries/ne_110m_admin_0_countries.shp"
+NE_110M_COUNTRIES = f"{INCOMING}/natural_earth/ne_110m_admin_0_countries.shp"
 
-# The OpenStreetMap snapshot to build from, as yymmdd. Planet files are cut on
+# The OpenStreetMap snapshot to build from, as yyyymmdd. Planet files are cut on
 # Mondays, so this has to be a Monday - rules/download.smk cuts the Africa
 # extract out of the planet file for this date.
-OSM_SNAPSHOT = config.get("osm_snapshot", "260928")
+OSM_SNAPSHOT = str(config.get("osm_snapshot", "20260928"))
+if len(OSM_SNAPSHOT) == 6:
+    OSM_SNAPSHOT = "20" + OSM_SNAPSHOT
+if datetime.strptime(OSM_SNAPSHOT, "%Y%m%d").weekday() != 0:
+    raise ValueError("osm_snapshot must name a Monday planet snapshot")
+config["osm_snapshot"] = OSM_SNAPSHOT
 OSM_AFRICA_PBF = f"{INCOMING}/osm/africa-{OSM_SNAPSHOT}.osm.pbf"
 
 
+# Contents of Zenodo record 17861120 (v3). Networks are rebuilt; the schema
+# documentation is a static input retained from the reference release.
+PACKAGE_INPUTS = {
+    **{
+        f"africa_{mode}_network.gpkg":
+        f"{DATA}/infrastructure/africa_{mode}_network_withsources.gpkg"
+        for mode in ("roads", "railways", "maritime", "iww", "airport")
+    },
+    "africa_multimodal.gpkg": f"{DATA}/infrastructure/africa_multimodal_withsources.gpkg",
+    "africa_airport_ourairport.gpkg": f"{DATA}/infrastructure/africa_airport_ourairport.gpkg",
+    "africa_corridors_costs.csv": f"{DATA}/infrastructure/africa_corridors_costs.csv",
+    "africa_rails_costs.csv": f"{DATA}/infrastructure/africa_rails_costs.csv",
+    "METADATA.xlsx": config.get("package_metadata", f"{DATA}/zenodo/v3/METADATA.xlsx"),
+}
+
+
 rule all:
-    """Build the published multi-modal network layers."""
+    """Build the ten-file package corresponding to Zenodo v3."""
     input:
-        f"{DATA}/zenodo/next/africa_roads_network.gpkg",
-        f"{DATA}/zenodo/next/africa_railways_network.gpkg",
-        f"{DATA}/zenodo/next/africa_maritime_network.gpkg",
-        f"{DATA}/zenodo/next/africa_iww_network.gpkg",
-        f"{DATA}/zenodo/next/africa_airport_network.gpkg",
-        f"{DATA}/zenodo/next/africa_multimodal.gpkg",
+        expand(f"{DATA}/zenodo/next/{{filename}}", filename=PACKAGE_INPUTS),
 
 
 include: "rules/download.smk"
 include: "rules/process.smk"
 include: "rules/validate.smk"
 include: "rules/plot.smk"
+include: "rules/package.smk"
 
 
 # Some files are written by more than one script, because the scripts were
@@ -75,9 +98,5 @@ include: "rules/plot.smk"
 # ruleorder directives record the intended order - the preferred (left-most)
 # rule is the one that writes the file last in the pipeline.
 #
-# ``costs_columns`` additionally rewrites the FINAL road geoparquets in place, so
-# it cannot be wired in as an automatic dependency. Run it explicitly
-# (``snakemake costs_columns``) between ``road_adjustments`` and
-# ``road_processing``.
-ruleorder: road_processing > costs_columns
+# Road cleanup and processing have separate outputs and explicit dependencies.
 ruleorder: africa_inland_waterways > inland_waterways_cleaning

@@ -1,116 +1,25 @@
-"""Fetch the incoming data.
+"""Fetch public incoming datasets.
 
-Rules in this file largely fetch and process from online sources.
+The default package combines these public datasets with the authors' manual
+preparation files staged under ``incoming/opsis_aftdb_preparation``. See
+``tools/stage_preparation.py`` and ``tools/recover_preparation.py`` for the
+read-only archive import and the provenance of recovered project geometries.
+The workflow itself does not read from the archive.
 
-Two rules are placeholders for manual download.
+Road topology is rebuilt from the configured OSM snapshot by processing rules;
+no historical Open-Gira network is used as a replacement. Rail uses the pinned
+trg-rail base and the staged project geometry. Airport topology and all five
+supplementary road corridors also have processing rules. River topology,
+port attachment and final waterway routing have separate cached stages.
 
-Other sources are yet to be incorporated:
+The three PortWatch 2019-2024 average tables are currently staged from the
+legacy preparation files. Replacing them with an aggregation of the public
+daily activity table remains future work and requires matching its definitions.
 
-Open-gira road network https://github.com/nismod/open-gira
-- {INCOMING}/africa_roads/
-  - edges_with_topology.geoparquet
-  - nodes_with_topology.geoparquet
-- TODO - run open-gira (or equivalent) network process from OSM Africa
-
-Rail corridor projects, digitised by the authors from AU-PIDA
-https://www.au-pida.org/pida-projects/ and the corridors database
-- {INCOMING}/africa_corridor_developments/
-  - 17D.1.gpkg
-  - Dar_es.gpkg
-  - Team.gpkg
-  - eastafrica_rail.gpkg
-  - guinea_lines.gpkg
-  - guinea_rail.shp
-  - kinsasha_rail.gpkg
-  - tanzania_sgr_lines.gpkg
-  - togo_lines.gpkg
-- TODO - check where these come from, perhaps prepare an incoming bundle for
-  hard-to-access files
-
-Google Places API results, collected by the authors - manual
-- {INCOMING}/africa-station-google-points/stations_with_google_api_points.csv
-- TODO access
-
-Other admin boundary lookups
-- {INCOMING}/admin_boundaries/
-  - country_codes.csv
-  - centroids/countries_iso3_code.csv
-  - country_codes.xlsx
-  - un_urban_population/un_pop_df.gpkg
-- TODO access
-
-Port utilization
-- {INCOMING}/verschuur_2022_global_ports/Port_statistics/port_utilization.csv
-- {DATA}/port_statistics/port_utilization.csv
-- TODO deduplicate and access
-
-Inland waterways and cost assumptions
-- {INCOMING}/IWW_ports/africa_IWW_ports.xlsx
-- {INCOMING}/IWW_ports/edges_port_IWW_af.gpkg
-- {INCOMING}/IWW_ports/hotosm_ssd_waterways.gpkg
-- {INCOMING}/Lobito_corridor.xlsx {INCOMING}/Rail_Costs.xlsx
-- {INCOMING}/Roads_Costs.xlsx {INCOMING}/road_corridors.xlsx
-- {INCOMING}/ports/africa_ports.gpkg {INCOMING}/ports/all_ports_matches.xlsx
-- {INCOMING}/ports/edges_maritime_corrected.gpkg
-- {INCOMING}/ports/nodes_maritime.gpkg
-- {INCOMING}/egypt-latest-free.shp/suez_canal_ids.csv
-- {DATA}/Validation sets/ports.csv {RESULTS}/rails.xlsx
-- TODO access
-
-To-do List
-----------
-
-- Road corridor extracts. ``road_adjustments`` reads five pairs of corridor
-  geoparquets (Lobito, NS, TA, TSH, MDG) but only the Lobito pair has a rule.
-  ``scripts/preprocess/road_corridors_NS_corridor.py`` is hard-coded to the
-  Lobito spreadsheet and the AGO/COD/ZMB country filter. Generalising it to take
-  a corridor name, spreadsheet and country list would turn
-  ``road_corridors_ns_corridor`` into one wildcard rule covering all five, and
-  is the single biggest gap in the DAG.
-
-- Suez canal path mismatch. ``extract_suez`` writes
-  ``{INCOMING}/egypt-latest-free.shp/suez_canal_network.gpkg`` but
-  ``ports_data_cleaning`` reads ``{INCOMING}/suez_canal_network.gpkg``, so the
-  two rules are not connected. One of the two paths needs to change.
-
-- Rail project file naming. ``rail_data_cleaning`` writes the Conakry-Kankan
-  project as ``conakry-kankan_railway.gpkg`` and then reads it back as
-  ``guinea_lines.gpkg``. The two names need to agree before the second half of
-  the script can use the first half's output.
-
-- Google API matches path mismatch. ``google_api_matches`` reads
-  ``{RESULTS}/africa-station-google-points/location_proximity_final.gpkg`` and
-  writes
-  ``{INCOMING}/africa-station-google-points/location_proximity_final.gpkg``, so
-  it cannot be re-run from its own output and does not connect to
-  ``plot_rail_facility_proximity``, which reads the ``{RESULTS}`` copy.
-
-- Road network file extensions. ``road_connectivity`` reads
-  ``{INCOMING}/africa_roads/*_with_topology.gpq`` while
-  ``road_corridors_ns_corridor`` reads ``*_with_topology.geoparquet``. These are
-  the same open-gira layers under two extensions.
-
-- Port utilisation location. ``port_cargo_attributes`` reads
-   ``{DATA}/port_statistics/port_utilization.csv`` and ``economic`` reads
-   ``{INCOMING}/verschuur_2022_global_ports/Port_statistics/port_utilization.csv``.
-
-- Airport network. ``download_world_bank_global_airports`` fetches the World
-  Bank point layer, but ``{DATA}/infrastructure/africa_airport_network.gpkg`` is
-  read for a ``nodes`` layer keyed on an ``Orig`` IATA column and an ``edges``
-  layer of routes between them. Building those two layers from the airport
-  points plus a route table is the last mode-level gap.
-
-- PortWatch averages. ``download_portwatch_ports`` fetches the port point layer
-  and the daily port activity table. ``ports_new_merge`` reads three tables of
-  2019-2024 averages - port calls, capacity called and turnaround time - which
-  are per-port means over that daily table. A rule that groups the daily table
-  by port and year range would replace three manual files, and needs the daily
-  table's column names to be written.
-
-- Inland waterway steps. ``africa_inland_waterways`` now runs all three of its
-  steps rather than the last one only, so the river networks it used to need
-  supplied by hand are built from the waterways extract.
-
+Optional validation and plotting targets still need additional authored inputs,
+including Google Places station matches, administrative lookup tables, the
+port validation set, and rail validation spreadsheets. They are not required
+by the ten-file package target.
 """
 
 # Natural Earth
@@ -207,7 +116,7 @@ rule download_osm_planet:
     thing that reads it.
     """
     output:
-        # planet=protected(f"{INCOMING}/osm/planet-{config['osm_snapshot']}.osm.pbf"),
+        planet=protected(f"{INCOMING}/osm/planet-{OSM_SNAPSHOT}.osm.pbf"),
     params:
         # snapshots are in the bucket folder /planet/pbf/{yyyy}
         # with filename planet-{yymmdd}.osm.pbf
@@ -218,7 +127,8 @@ rule download_osm_planet:
         mkdir -p $(dirname "{output.planet}")
         aws s3 --no-sign-request cp {params.url} "{output.planet}"
         aws s3 --no-sign-request cp "{params.url}.md5" "{output.planet}.md5"
-        md5sum -c "{output.planet}"
+        expected=$(cut -d ' ' -f 1 "{output.planet}.md5")
+        printf '%s  %s\n' "$expected" "{output.planet}" | md5sum -c -
         """
 
 
