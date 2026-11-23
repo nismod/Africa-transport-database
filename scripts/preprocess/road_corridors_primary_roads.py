@@ -85,6 +85,16 @@ def main(road_edges, road_nodes, corridors, output_nodes, output_edges):
             how="left",
         ).reset_index()
 
+        # A shared position can have distinct OSM nodes (for example a bridge).
+        # Keep one deterministic nearest node per original waypoint row before
+        # aligning the start and end tables.
+        corridor_df = (
+            corridor_df.sort_values(["index", "id"])
+            .drop_duplicates("index")
+            .sort_values("index")
+            .reset_index(drop=True)
+        )
+
         corridor_df.rename(columns={"id": st}, inplace=True)
 
         corridor_df.drop(["geometry", "index_right"], axis=1, inplace=True)
@@ -106,6 +116,16 @@ def main(road_edges, road_nodes, corridors, output_nodes, output_edges):
             road_nodes_df[["id", "geometry"]],
             how="left",
         ).reset_index()
+
+        # A shared position can have distinct OSM nodes (for example a bridge).
+        # Keep one deterministic nearest node per original waypoint row before
+        # aligning the start and end tables.
+        corridor_df2 = (
+            corridor_df2.sort_values(["index", "id"])
+            .drop_duplicates("index")
+            .sort_values("index")
+            .reset_index(drop=True)
+        )
 
         corridor_df2.rename(columns={"id": st2}, inplace=True)
 

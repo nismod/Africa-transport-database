@@ -61,9 +61,10 @@ def get_asset_type(x):
 
 @click.command()
 @click.option("--edges", required=True, type=click.Path(exists=True))
+@click.option("--nodes", required=True, type=click.Path(exists=True))
 @click.option("--output-edges", required=True, type=click.Path())
 @click.option("--output-network", required=True, type=click.Path())
-def main(edges, output_edges, output_network):
+def main(edges, nodes, output_edges, output_network):
     """Infer paved status, surface material and asset type for road edges"""
     edges = gpd.read_parquet(edges)
 
@@ -77,6 +78,7 @@ def main(edges, output_edges, output_network):
     edges["asset_type"] = edges.apply(lambda x: get_asset_type(x), axis=1)
 
     edges.to_parquet(output_edges)
+    gpd.read_parquet(nodes).to_file(output_network, layer="nodes", driver="GPKG")
     edges.to_file(output_network, layer="edges", driver="GPKG")
 
 
