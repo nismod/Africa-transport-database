@@ -1,0 +1,191 @@
+ROAD TOPOLOGY IMPLEMENTATION AND PERFORMANCE LOG
+Recorded 2026-11-09; African Transport Systems Database configured-input rebuild.
+
+Historical log. Update 2026-11-12: production splitting/components/linking now
+delegate to snkit 794b8935055b094b4ec961dcfbd412eae3dee0a1. See
+docs/snkit-794b893-evaluation.txt for measured improvements, the equal-measure
+named-cut guard and remaining API/data-adapter limits. The implementation
+details and timings below describe the earlier successful package build.
+
+Purpose
+Capture the workload, semantics and observed costs behind prospective snkit
+work. These are observations and design notes, not an upstream bug report or
+a claim that snkit accounts for the full road-processing runtime.
+
+Current implementation
+
+1. Source-driven OSM topology
+   Files: src/aftdb/osm.py; scripts/preprocess/osm_road_references.py;
+          scripts/preprocess/osm_road_network.py; rules/process.smk.
+   A pyosmium pass counts OSM node-reference occurrences in road ways.
+   References occurring more than once are cached as sorted int64 Parquet.
+   This counts occurrences, including repeat references within a way, rather
+   than only the number of distinct ways using a reference.
+
+   A second pass uses pyosmium's flex_mem location index and extracts primitive
+   way IDs, ordered (node reference, lon, lat) tuples and tags. Each way is
+   split at shared/repeated references and its endpoints. Interior shape
+   vertices remain in the LineString without becoming graph nodes merely
+   because they are vertices. Closed ways/repeated references need explicit
+   regression cases in future implementations.
+
+   The node key is the OSM reference, not a rounded coordinate or nearest point.
+   Distinct coincident OSM IDs remain distinct. Geometric crossings alone do
+   not become junctions. Bridge tags inform attributes; the connectivity
+   policy itself trusts OSM references, rather than independently repairing
+   grade/level inconsistencies in the source.
+
+   IDs: road_n{osm_node_ref}, road_w{way_id}_{segment_number}. Preserve parent
+   way IDs, segment order, tags and complete geometry when splitting. Link
+   highway classes normalize to their parent class. Lengths use EPSG:3395
+   projected coordinate differences; they are not geodesic measurements.
+
+2. Parallel batches and output
+   Eight workers were used; CLI supports 1..16. Batches stop at 5,000 ways or
+   150,000 way-node occurrences. At most 2*workers AsyncResults are pending.
+   Results are consumed in input order. Worker initialization precedes the
+   parent's large location index; fork/copy-on-write is used on Linux for the
+   immutable shared-reference set. This does not establish aggregate RAM use
+   or portability to spawn-only platforms.
+
+   Each worker creates Python dictionaries and Shapely objects, calculates
+   attributes and lengths, then labels endpoint countries with GeoPandas
+   within/nearest joins. Labels are recomputed for nodes appearing in separate
+   batches. The parent deduplicates nodes globally by integer OSM reference,
+   creates Arrow tables from Python dictionaries and writes Zstd GeoParquet.
+   A 10 GiB free-space guard stops output before disk exhaustion.
+
+   Thus the 65-minute rule includes location lookup, Python object creation,
+   coordinate transforms, geometry work, country joins, interprocess transfer,
+   global deduplication and compression/writing. No controlled function-level
+   profile separates those costs yet. It does not call snkit.add_topology or
+   geometric split-at-intersection routines for this OSM conversion.
+
+3. Country labels and partition caches
+   Files: scripts/preprocess/road_country_codes.py; road_country_cache.py.
+   Normalize Natural Earth labels SDS/SAH/SOL to SSD/ESH/SOM. Stream 100,000-row
+   edge batches into country partitions. An edge incident to different endpoint
+   countries appears in both caches. Endpoint coordinates are recovered from
+   edge geometries and deduplicated by node ID per country. This avoids loading
+   the entire continental node GeoDataFrame, but still creates many Python
+   objects and converts WKB to geometry and back.
+
+   The country cache is now persistent. Earlier temp-directory cleanup forced
+   regeneration after an airport edit. Caching selected road IDs per country is
+   still a follow-up: a change in Angola presently repeats every country route
+   selection, even though the input detailed topology is unchanged.
+
+4. Connectivity selection and graph conversion
+   File: scripts/preprocess/road_connectivity.py.
+   Read each country network separately. Snap population centres, airports,
+   ports, waterways and rail facilities to nodes using cKDTree. Build an igraph
+   graph from edge endpoint IDs. Compute components once, group target nodes
+   and edge positions by component, then retain weighted paths from the first
+   main-road source to POI targets. Retain all roads in target components with
+   no main-road edge. This is the inherited selection heuristic, not a newly
+   defined nearest-main-road or Steiner-tree optimization.
+
+   The selected global edges/nodes are gathered in 100,000-row Arrow batches.
+   ID membership uses a Python set; retained batches are concatenated and
+   converted to GeoDataFrames. Reads are bounded, but the selected subgraph is
+   eventually materialized in RAM; this is not a fully out-of-core graph.
+
+   An earlier global GeoPandas/Arrow IN predicate over millions of IDs grew
+   substantially in memory. One ps snapshot was 44,580,432 KiB RSS (~42.5 GiB),
+   and memory kept growing; that worker was interrupted. There is no measured
+   peak or isolated Arrow profile, so do not attribute a specific allocation
+   bug or asymptotic cause to Arrow from this evidence alone.
+
+5. Components and downstream operations
+   File: src/aftdb/utils.py, components().
+   The helper builds a NetworkX graph including isolated nodes, assigns each
+   node a component once, and maps that membership onto node and edge tables.
+   The former pattern repeatedly scanned full tables for every component.
+   Installed snkit 1.9.0 add_component_ids uses that repeated-scan pattern too.
+   This is a concrete microbenchmark target, separate from OSM ingestion.
+   snkit's to_networkx path also constructs node positions and geometry-based
+   weights; the local component helper uses only identities/connectivity.
+   The component prototype benchmark changes both construction and writeback,
+   so it does not isolate the scan optimization's contribution by itself.
+
+   Primary corridors route over selected roads; five supplementary corridors
+   route over detailed country subsets. Nearest-node ties use deterministic
+   IDs. RoadAdjustments merges route selections, unions corridor names and
+   restores all required endpoint nodes before relabelling components.
+   The supplementary rules still write whole participating-country networks
+   before downstream filtering; emitting just routed edges would reduce I/O.
+
+   Surface classification uses row-wise Pandas operations. Source-citation
+   finishing reads/writes the final GeoPackages. Neither should be attributed
+   to a spatial-topology kernel without a profile.
+
+Actual input scale and outputs
+   OSM snapshot: 2026-09-28. Road-only PBF: about 2.0 GiB on disk.
+   Ways: 16,279,120. Unique referenced geometry nodes: 257,033,308.
+   Shared/repeated references: 22,936,142; compressed reference cache ~36 MiB.
+   Detailed topology: 37,651,952 edges, 28,236,372 nodes.
+   Normalized edge Parquet ~4.8 GiB; node Parquet ~538 MiB.
+   These are local du-reported sizes, not a serialized format specification.
+   After recovered manual edits: 2,267,940 published road edges and
+   2,137,813 road nodes. The raw detailed graph is much larger than the package.
+
+Observed wall times (seconds, timestamps in Snakemake logs)
+   full-run.log:
+     osm_road_references              589   one counting pass
+     osm_road_network                3930   eight-worker full conversion
+     road_country_codes              119   normalization pass
+     road_country_cache              802
+   manual-edits-run.log:
+     road_country_cache              786
+     road_connectivity               831   routing + assembly + serialization
+     road_corridors_primary_roads      98
+     road_adjustments                159
+     costs_columns                    76
+     road_processing                 263
+     source_column                   117   all six published networks
+   resumed-run.log has a comparable successful connectivity run of 834 seconds.
+   Raw extracted records: results/snkit-benchmark/workflow-timings.json.
+
+   These are whole-rule observations on a shared 64-CPU, ~123-GiB host, with an
+   8-core/70,000-MB Snakemake budget. Resource declarations are scheduling
+   requests, not measurements of actual CPU concurrency or RSS peaks.
+   Some rules overlap with other rules. Do not sum the times into a critical
+   path, treat the stopped narrow-filter run as a baseline, or infer an
+   eight-worker speedup without a matching single-worker full-scope run.
+
+Instrumentation worth adding before choosing a new core
+   Time/count separately: PBF decoding and location lookup; ref counting;
+   geometry construction; projections/lengths; country spatial joins; parent
+   deduplication; IPC wait and serialization; Arrow construction; compression;
+   country partitioning; graph construction; components; Dijkstra; writeback.
+   Count coordinate occurrences and distinct endpoint IDs, index builds, graph
+   conversions and bytes copied. Sample whole-process-tree RSS/PSS/USS and
+   disk I/O. Compare identical data and semantics, cold versus warm caches,
+   process counts, batch sizes and partition boundaries.
+
+   A compiled geometric noder alone cannot infer the source identity of
+   coincident road nodes, and does not remove ingestion, table conversion or
+   storage costs. Potential useful primitives are authoritative endpoint-ID
+   wiring, reference-aware splitting, bulk geometry matching with explicit
+   conditions, reusable graph/geometry storage, linear component writeback,
+   stable partition stitching, and adapters that retain edge attributes.
+
+Relevant upstream context (read only, recorded 2026-11-09)
+   https://github.com/nismod/snkit/issues/61 — performance at ~1M nodes/edges
+   https://github.com/nismod/snkit/issues/77 — lower-level core/Python bindings
+   https://github.com/nismod/snkit/issues/58 — conditional intersection splitting
+   https://github.com/nismod/snkit/issues/62 — stitch networks at shared nodes
+   https://github.com/nismod/snkit/issues/29 — retain coincident node identities
+   https://github.com/nismod/snkit/issues/42 — graph attributes/conversion
+   Inspected main commit: efd1f4701e0cb44d7ad514a993a7261d98d3b32d.
+   Benchmarked installed version: 1.9.0; results record source SHA-256 separately.
+   results/snkit-benchmark/upstream-context.json preserves the related issue
+   descriptions and inspected commit. No upstream issue/comment was posted.
+
+Benchmark and draft
+   benchmarks/road_topology.py is standalone and generates synthetic fixtures.
+   Endpoint assignment compares scalar snkit nearest, a bulk geometry-nearest
+   control, and authoritative source-ID mapping as distinct information regimes.
+   Optional local GeoParquet prefixes exercise endpoint wiring/components on
+   actual road rows, without downloading or rewriting the full input dataset.
+   docs/snkit-road-topology-issue.txt contains issue-ready notes and commands.

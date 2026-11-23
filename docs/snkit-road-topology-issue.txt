@@ -1,0 +1,202 @@
+LOCAL ISSUE NOTES — not posted
+Historical 2026-11-09 notes. Update 2026-11-12: the requested snkit commit has
+been installed/evaluated and the production prototypes removed. Current
+results/gaps are in docs/snkit-794b893-evaluation.txt; the current benchmark
+uses public APIs, with --legacy for the compatibility path. Prototype numbers
+below are historical evidence, not maintained implementations.
+Suggested title: Benchmarks for source-aware topology, splitting and component
+labelling on large road networks
+
+This can extend https://github.com/nismod/snkit/issues/61, with representation
+questions feeding into https://github.com/nismod/snkit/issues/77. There is no
+need to open a duplicate issue before agreeing scope.
+
+Problem / use case
+
+We rebuilt an Africa transport dataset from configured OSM 2026-09-28 inputs.
+The road source has 16.28M ways, 257.03M referenced geometry nodes and 22.94M
+shared/repeated references. Detailed output is 37.65M edges / 28.24M nodes;
+the published selected network is 2.268M edges / 2.138M nodes.
+
+The workflow currently bypasses geometric topology inference for OSM: source
+node references already define connectivity. A Python/pyosmium implementation
+splits at repeated node references/endpoints, retains intermediate shape
+vertices and writes explicit from/to IDs. Distinct nodes at the same XY
+position must remain distinct, and non-shared geometric crossings must not
+become graph junctions automatically.
+
+Observed full-rule wall times are approximately 9.8 min for reference counting,
+65.5 min for eight-worker conversion, 13.1 min for country partition caching,
+and 13.9 min for connectivity selection/assembly. These are not snkit call
+profiles. They include ingestion, joins, object conversion, routing and I/O.
+Optimizing a geometric noder alone would not necessarily improve these totals.
+
+There are nevertheless concrete snkit-sized operations worth improving:
+
+1. Optional authoritative-identity construction/wiring, avoiding spatial
+   nearest searches when endpoint keys are already known.
+   The example also includes a bulk spatial-index nearest query as a geometry-
+   only control, using the same endpoint coordinates as the existing method.
+2. Splitting with ordered source-vertex IDs and stable parent-edge ancestry,
+   alongside the existing geometry-driven splitting API.
+3. Component labelling with one membership map and bulk column assignment,
+   avoiding a complete nodes/edges table scan for every disconnected component.
+4. Reusable graph-with-geometry storage/adapters, retaining stable IDs,
+   attributes, parallel edges and isolated nodes across graph operations.
+
+Reproducible example
+
+Attachment / file to copy: benchmarks/road_topology.py in the AFTDB workspace.
+It imports no AFTDB modules. Core dependencies are snkit, GeoPandas, Shapely,
+Pandas, NumPy and NetworkX; the optional real-data case also needs PyArrow.
+
+Small synthetic sweep:
+  python benchmarks/road_topology.py --sizes 10 30 60 \
+    --components 10 100 1000 --repeats 3 \
+    --output results/snkit-benchmark/synthetic.json
+
+Larger endpoint-assignment case (~100k edges):
+  python benchmarks/road_topology.py --sizes 225 --operations topology \
+    --repeats 3 --output results/snkit-benchmark/topology-100k.json
+
+Optional actual-road prefix (read only):
+  python benchmarks/road_topology.py \
+    --edges-parquet data/road_topology/countries/AGO/edges.parquet \
+    --max-edges 10000 --operations topology components --repeats 3 \
+    --output results/snkit-benchmark/angola-prefix.json
+
+The real-data reader uses a bounded prefix, requires LineString edges with
+id/from_id/to_id/GeoParquet geometry, and reconstructs endpoint nodes by ID.
+The prefix preserves endpoint closure but is not a geographically complete
+or representative subgraph. Artificial fragmentation from prefix selection
+is expected. Reading and reconstruction are outside operation wall times.
+
+Scaling to ~1M edges is supported but was NOT run here:
+  python benchmarks/road_topology.py --sizes 708 --operations topology \
+    --repeats 1 --timeout 600 --output /tmp/snkit-topology-1m.json
+  # 501,264 grid nodes; 1,001,112 split edges. Deliberate opt-in larger run.
+
+For before/after comparisons, run the same script with each environment or
+editable snkit checkout, with different --output files. Keep script hash,
+fixture parameters, process counts, machine load and versions recorded.
+The script records the installed snkit network.py SHA-256 as well as version;
+a version string alone is insufficient for an editable checkout.
+
+Fixture and correctness contracts
+
+- Planar grid: horizontal ways have interior shape points; vertical ways
+  share grid-node references. Check segmented geometry and parent way IDs,
+  endpoint IDs and expected counts. The source-reference method includes
+  reference counting within its timed operation; the production workflow can
+  reuse a separately cached reference pass.
+- Fragmented graph: N separate 10-edge chains, a parallel edge per chain,
+  plus max(1,N/10) isolated nodes. At N=1000 this is 11,000 edges, 11,100 nodes
+  and 1,100 components. Compare partitions, not numeric component labels;
+  assert isolated nodes and parallel edge records survive.
+- Coincident-node semantic probe: two different node IDs at (0,0), with
+  different incident edges. Source-aware wiring preserves both; geometric
+  nearest matching chooses one ID for both edge starts in the observed run.
+  Geometry alone cannot recover the intended identity. This is not a claim
+  that a geometry-nearest API violates its documented contract.
+- Real prefix: compare computed endpoints against supplied authoritative
+  endpoints, and component partitions against an independent mapping path.
+  A mismatch is recorded and fails the suite rather than reporting a faster
+  semantically different result as successful.
+
+Tests use normal Python assertions; run without -O. Each case/repetition is a
+fresh subprocess. Setup/import/startup, correctness checks and optional data
+reading are excluded from operation_seconds and recorded separately where
+applicable. Timeout kills the benchmark subprocess group and writes a timeout
+record; timeouts must not be interpreted as successful measurements.
+
+Observed example results, snkit 1.9.0
+
+Each measured case uses three repetitions, one snkit process, on a shared
+Linux host. Exact medians/ranges and self peak RSS are in
+results/snkit-benchmark/summary.csv; raw individual measurements are retained.
+
+- 100,800-edge grid endpoint assignment: about 15.6 s using snkit scalar
+  nearest topology, ~0.667 s for the bulk geometry-nearest control, and
+  ~0.035 s for supplied-reference mapping.
+- 11,000-edge / 1,100-component fixture: about 2.1 s using add_component_ids,
+  versus ~0.04 s for a membership map with bulk table assignment.
+- 10k actual road-edge prefix: about 1.5 s nearest endpoint assignment versus
+  ~0.008 s source-ID mapping; ~1.3 s component labelling versus ~0.04 s mapping.
+
+IMPORTANT: ID mapping is NOT a faster general nearest-neighbour algorithm.
+It uses authoritative information that a geometry-only API cannot infer.
+The bulk_nearest_topology prototype is a separate, comparable geometry-only
+optimization: vectorized endpoint extraction, two bulk spatial-index queries
+and array/table assignment. Its exact measurements are in summary.csv and
+the first chart panel. It retains the geometry-only ambiguity for coincident
+IDs; arbitrary tie choices are not a substitute for source identity.
+Likewise the reference splitter is not a general geometric noder. Its apparent
+speed advantage is relevant only when ordered source references exist.
+Do not extrapolate these small/medium cases to the full continent, predict an
+end-to-end speedup, or claim a compiled implementation has been benchmarked.
+
+Self peak RSS includes imports, fixture setup and operation, sampled before
+correctness checks via getrusage. It is not incremental allocation and not
+aggregate process-tree memory. --processes can exercise parallel snkit
+splitting, but self CPU/RSS then omit worker resources; use a process-tree
+profiler before drawing aggregate parallel memory/CPU conclusions.
+
+The component comparison changes graph construction as well as label writeback:
+the prototype builds an unweighted graph from IDs alone, while snkit's current
+component path also constructs node positions and geometry-based edge weights
+through to_networkx. Both timed paths receive copied frames. A follow-up
+profile should separate graph construction from traversal and table scans
+before attributing the entire difference to one change.
+
+Proposed acceptance criteria / questions for maintainers
+
+- Which operations belong in snkit's public API versus an OSM/source adapter?
+  A source-aware constructor could accept node keys and edge endpoint keys
+  directly; bulk lookup should reject unresolved/ambiguous identities.
+- Can geometry, topology and attributes share a reusable representation so
+  routing/components do not repeatedly round-trip through Python records,
+  GeoDataFrames, NetworkX/igraph and Arrow/WKB?
+- Preserve source IDs (including int64 references), parent edge ancestry,
+  attribute copying policy, parallel edges, self-loops and isolated vertices.
+- Give geometry-driven operations explicit level/layer/condition semantics;
+  source-aware operations should never merge IDs merely because XY is equal.
+  Deterministic output should not depend on chunk size, process count or
+  arbitrary nearest-neighbour tie ordering.
+- Benchmark component count as well as total nodes/edges: many small components
+  expose repeated whole-table scans. A bulk component writeback path can be
+  improved without redesigning geometric noding first.
+- Support partition stitching by stable identity, including border edges and
+  nodes shared by multiple partitions. Add boundary-overlap/halo correctness
+  cases before claiming tiled geometric noding is equivalent to a global run.
+- Measure end-to-end bytes copied, index builds, graph conversions and whole
+  process-tree memory, as well as kernel timings. Add rings, tiny/zero-length
+  segments, tolerance-near misses, ambiguous ties and cross-level intersections
+  as independent correctness fixtures for proposed replacements.
+
+Related existing upstream work
+
+https://github.com/nismod/snkit/issues/61 — performance benchmarks
+https://github.com/nismod/snkit/issues/77 — lower-level core / graph-with-geometry
+https://github.com/nismod/snkit/issues/58 — conditional noding for levels/layers
+https://github.com/nismod/snkit/issues/62 — stitching networks
+https://github.com/nismod/snkit/issues/29 — distinct coincident node data
+https://github.com/nismod/snkit/issues/42 — graph attributes/adapters
+
+The source inspected on 2026-11-09 is pinned here:
+https://github.com/nismod/snkit/blob/efd1f4701e0cb44d7ad514a993a7261d98d3b32d/src/snkit/network.py
+Benchmarks use the installed 1.9.0 distribution; raw results preserve its own
+source SHA-256. Do not assume these are identical just from version names.
+
+AFTDB-specific improvements to track separately
+
+- Per-country selected-ID checkpoints and selective invalidation for a single
+  changed POI (an added airport currently repeats all countries).
+- Smaller supplementary corridor outputs and shared routing helpers.
+- Profiling country spatial joins, Python object/Arrow conversion and IPC;
+  reducing duplicate endpoint country lookups between batches.
+- Stable-ID partition caches and storage retention policy; bounded global
+  selection replaced a growing Arrow IN filter, an I/O/table concern rather
+  than an observed snkit geometric-topology defect.
+
+Full implementation notes: docs/road-topology-implementation.txt.
+No snkit implementation change or upstream issue/comment has been published.

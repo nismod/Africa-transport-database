@@ -1,0 +1,60 @@
+Write download rules for the sources that publish one
+
+Adds fourteen download rules, plus the small conversion steps that turn what
+a source publishes into what the processing scripts read.
+
+Two rules were run against their sources from here:
+
+- download_africa_rail_network takes the trg-rail network and node layers at
+  a pinned commit, and convert_africa_railways writes the edges out as the
+  "edges" GeoPackage layer rail_data_cleaning reads: 51,057 edges and 59,397
+  nodes, with the oid and facility attributes the matching step needs.
+- download_osm_planet takes a weekly planet snapshot from the OSMF bucket and
+  checks it against its published md5. osm_extract_africa then cuts the
+  Africa extract with osmium, clipping to a polygon dissolved from the
+  Natural Earth countries by the new africa_extent.py.
+
+The rest follow each source's documented download API but could not be run:
+the egress policy here reaches only GitHub and S3. They are marked DRAFT in
+the rule docstring, and the module docstring says which is which and what a
+first run has to check.
+
+Findings worth recording, all of them noted in rules/download.smk:
+
+- The "verschuur_2022_global_ports" files are Verschuur et al. (2022), Mendeley
+  10.17632/vzzy3b9gg4.1 - its Network and Port_statistics folders are the
+  folder names in these paths. The DOI the inventory carried,
+  10.17632/kdyt24tsh5.1, is the same authors' port multi-hazard risk dataset
+  and does not hold these files.
+- The 74,548 mine polygons are Tang and Werner (2023), Zenodo 7894216, not
+  the Maus et al. global-scale mining polygons - Maus version 2 has 44,929
+  features. "Supplementary 1" in the path is their supplementary archive.
+- AU-PIDA publishes project attributes, not geometry: a projects dashboard,
+  a stakeholder database and per-project PDF fiches. None of them carry a
+  railway alignment, so the nine corridor project files stay hand-digitised
+  and the download rule for that material is the corridors database rule.
+- The trg-rail network cannot usefully be rebuilt as a submodule step. It is
+  assembled in PostGIS from 25 directories of per-country SQL that encode
+  hand research - line names, gauges, statuses, and fictitious edges to make
+  stations route - over geometry cut from a 2021 OSM extract. The pinned
+  commit is the reproducible choice; extension point 11 sketches the rebuild
+  if it is ever wanted.
+- The three PortWatch "average_2019-2024" tables are aggregates of its daily
+  port activity table rather than downloads, so the rule fetches the port
+  layer and the daily table and extension point 8 describes the aggregation.
+
+Also:
+
+- The Natural Earth rules now fetch from raw.githubusercontent.com rather
+  than github.com/.../raw/, which is the direct host - all three now run.
+- The OSM snapshot moved from 2026-02-19, a Geofabrik dated extract that is
+  past the 90 days Geofabrik serves those for, to 2026-02-16, the nearest
+  planet snapshot at or before it. It is config.json's osm_snapshot now, so
+  a refresh is a config change.
+- New scripts: africa_extent.py, convert_vector_format.py,
+  ourairports_africa.py and gadm_continents.py, all click CLIs like the rest.
+- environment.yml gains jq, osmium-tool and unzip.
+
+Checked: ruff format and check are clean; all 54 scripts run --help; the
+options each rule passes match the click options its script declares; all 74
+rules dry-run; snakemake --lint reports nothing structural.
