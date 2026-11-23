@@ -1,0 +1,245 @@
+SNKIT COMMIT EVALUATION — 2026-11-12
+Commit: 794b8935055b094b4ec961dcfbd412eae3dee0a1
+https://github.com/nismod/snkit/commit/794b8935055b094b4ec961dcfbd412eae3dee0a1
+
+Conclusion
+
+The commit fixes the expensive geometry-based endpoint assignment and node
+splitting in the measured cases. Its new identity-aware API replaces the
+local OSM splitter for the validated ordinary cases, but an equal-measure
+cut-order ambiguity still prevents an unconditional source-faithful guarantee.
+The adapter guards that case instead of silently changing connectivity or
+retaining a second local splitter. The new component API replaces the local graph
+traversal, with a smaller measured runtime on the full published road graph.
+Installing it alone does not fix every old call site: the legacy component
+labeller remains slow, and ingestion, country partitioning, routing and I/O
+remain outside these improvements.
+
+Installed and pinned
+
+Built the user-specified Git commit using Rust 1.92.0 / Python 3.12.15, yielding
+snkit 2.0.0a1. The wheel and native/source hashes are recorded in
+results/snkit-commit-evaluation/installation.json; the build log records the
+resolved Git commit. The wheel is installed into .workflow-deps, leaving the
+shared open-gira environment's snkit 1.9.0 available as the historical baseline.
+environment.yml now pins the Git commit and includes Rust for source builds.
+
+This workspace's runtime prefix is:
+  PYTHONPATH=src:.workflow-deps
+  PATH=/home/mert2014/micromamba/envs/open-gira/bin:$PATH
+  PROJ_DATA=/usr/share/proj
+  MPLCONFIGDIR=/tmp/aftdb-matplotlib
+The existing cache-related overrides in results/execution-environment.json
+remain useful, but that file describes the earlier completed package build;
+installation.json describes this new evaluation, not the earlier outputs.
+
+Changes made here
+
+- scripts/preprocess/osm_road_network.py now calls snkit.from_topology and
+  snkit.split_edges with explicitly named nodes. The manual geometry-slicing
+  and topology-construction loop has been removed. The adapter still reads
+  OSM ways, identifies source cut positions, calculates CRS-unit measures,
+  assigns road attributes/countries and writes the established schema/IDs.
+- src/aftdb/utils.py components() now adapts custom/string IDs to unsigned
+  table IDs and calls snkit.label_components on snkit.to_arrays(network).
+  Only label columns are copied back; original geometries, IDs and attributes
+  remain in their published form. There is no local graph traversal fallback.
+- The local nearest-edge linker implementation was removed. Its caller now
+  uses snkit.network.link_nodes_to_nearest_edge directly.
+- The reference cache stays as sorted int64 data with vectorized membership,
+  rather than constructing a frozenset of ~23M Python integers. This is an
+  application representation change, independent of snkit's kernel.
+- OSM workers use spawn to avoid inheriting an initialized native Rayon pool.
+  One native thread per OSM worker fits the declared eight-worker budget.
+  Other jobs default to one native thread; the river/port rules set
+  RAYON_NUM_THREADS from their Snakemake thread budgets. SNKIT_PROCESSES is
+  ignored by this snkit commit and is no longer used by those rules.
+- The maintained benchmark no longer contains generic Python splitters,
+  endpoint-wiring or component-labelling implementations. Fixture-specific
+  analytic expectations and independent correctness checks remain. Historical
+  prototype timings are retained as JSON/CSV evidence, not runtime fallbacks.
+
+Measured compatibility calls: median of 3 repetitions, one native thread
+
+Operation / fixture                     snkit 1.9       requested commit
+Geometry endpoint lookup, 100,800 edges    15.607 s          0.623 s
+Geometry splitting, 120 shaped ways
+  producing 7,080 segments                  8.750 s          0.017 s
+Legacy add_component_ids, 11,000 edges
+  / 1,100 components                       2.094 s          2.208 s
+
+All 87 repetitions of the original compatibility benchmark passed. The same
+captured harness was used before/after; matching source hashes are checked by
+the report generator. The old prototype controls were subsequently removed
+from maintained code. These are operation timings, not end-to-end workflow
+speedups, and the legacy component row is deliberately retained as a remaining
+API problem rather than hidden by comparing different methods.
+
+New API checks
+
+45 repetitions using from_topology, named-node split_edges and
+label_components passed snkit validation and independent fixture checks.
+Those operation times include conversion of string IDs via from_topology;
+named splitting also includes preparing the source cut-location table.
+See new-api.json for all repetitions and conversion costs. The maintained
+fixture generator was checked against the captured fixture geometry/IDs/way
+ancestry at grid sides 10, 30, 60 and 225 (fixture-equivalence.json).
+
+Full published-road component test
+
+Read all 2,267,940 road edges and 2,137,813 road nodes, using only IDs,
+endpoints and geometries. One observation per implementation, excluding load:
+  Previous local mapped-NetworkX helper: 19.472 s, peak self RSS 3,245 MiB.
+  New snkit adapter using ArrayNetwork:  11.165 s, peak self RSS 4,159 MiB.
+  Initial GeoDataFrame-result variant:   14.866 s, peak self RSS 4,975 MiB.
+
+Both final implementations found 458 components. Node labels, edge labels,
+node IDs and edge IDs have identical digests (component-equivalence.json).
+The array-backed path avoids a second full Shapely result allocation, but is
+still higher-memory than the former local helper in this measurement.
+Self peak RSS includes loaded inputs and setup; it is not incremental or
+process-tree memory. One sample is evidence of applicability, not a robust
+statistical estimate for every graph or storage layout.
+
+Actual OSM sample
+
+Extracted 2,000 complete ways and referenced nodes from the configured PBF,
+using the first 2,000 parent-way IDs encountered in the detailed edge table.
+This is a prefix sample, not a geographically representative country sample.
+Used the full shared-reference cache, preserving cuts where selected ways
+meet omitted ways. Both converters produced 6,406 edges and 6,910 nodes.
+
+All edge/node IDs, attributes and geometry WKB match exactly. The largest
+length difference is 4.21e-12 m from equivalent projected-length arithmetic.
+The typed-cache and spawned-worker variants also match; see
+osm-sample-equivalence.json. Repeated visits, shared-node junctions, distinct
+coincident IDs and zero-length-segment policy have dedicated unit cases.
+
+One whole-CLI observation per implementation, including imports, reference
+cache loading, parsing and I/O:
+  Previous local converter / Python-set cache: 18.22 s, ~2.72 GiB peak self RSS.
+  snkit converter / same Python-set cache:     19.53 s, ~2.76 GiB peak self RSS.
+  snkit converter / int64 cache:               2.74 s, ~0.67 GiB peak self RSS.
+
+This is NOT evidence that snkit alone accelerates the OSM adapter by that
+factor. A fresh-process breakdown (osm-batch.json) observed cache loading
+around 12.7 s versus 0.48 s. Conversion after setup was around 0.30 s versus
+0.36 s median for the 2,000-way batch, with a slow old-cache outlier. The
+library-backed adapter has some representation overhead relative to the
+specialized loop; most of the observed whole-sample gain is cache handling.
+No speedup is inferred for the previous 65-minute continental conversion.
+
+Remaining issues / API gaps for this workload
+
+0. Equal-measure named cuts cannot preserve every source occurrence order.
+   Reproducer: benchmarks/reproduce_snkit_equal_measure.py. A way visits
+   distinct IDs 10 -> 8 -> 6 -> 4, with 10/8/6 at the same coordinate. Its
+   two interior cuts both have measure zero. After zero-length pieces are
+   omitted, the positive segment should start at 6. Changing only the order
+   of the nodes table makes split_edges return a positive segment from 8
+   instead. The public location table cannot encode the vertex occurrence;
+   internal tie ordering uses node position. See equal-measure-reproducer.json.
+   This is an API expressiveness/order issue for source-driven import, not a
+   claim that coordinate-only matching can infer zero-length source topology.
+
+   The importer now refuses distinct named cuts with the same edge/measure,
+   with the relevant way IDs in its error. It never silently falls back to a
+   local splitter. Public vertex-index locations, explicit cut-occurrence
+   ordering, or rejection of ambiguous named cuts would address the gap.
+   --assert-fixed on the reproducer tests whether node order stops affecting
+   the expected result. A column-only scan of all 37,651,952 cached detailed
+   edges found no interior discontinuous adjacent-piece IDs. That audit does
+   not see discarded runs at a way's start/end, so it does not prove the
+   current full PBF is free of this case. The synthetic case is proven; its
+   frequency in the complete source is unmeasured.
+
+1. Legacy component labelling is still a repeated-scan implementation.
+   snkit.network.add_component_ids still calls NetworkX and repeatedly scans
+   tables per component. New callers need snkit.label_components, as migrated
+   here. An upstream fast compatibility path would help existing consumers;
+   it should preserve the legacy label ordering/numbering if that is required.
+
+2. Tiled geometry construction is not source-identity construction.
+   A bounded test with two coincident but distinct start IDs has four source
+   nodes. from_topology preserves both IDs; build_network(...,
+   split_at_crossings=False) produces three nodes by coordinate deduplication.
+   This follows its geometry-only contract, but means it cannot directly
+   replace OSM reference handling. Its public signature has no source-key,
+   named-cut stream or per-crossing condition argument. A source-aware tiled
+   ingestion/constructor path would remove more adapter work without losing
+   grade separation. The in-memory named-cut API already handles it correctly.
+
+3. On-disk component labelling requires dense node IDs.
+   snkit.tiled.label_components indexes arrays by the highest ID, not the
+   number of present nodes. A bounded two-node probe with highest ID 1,000,000
+   works but entails a domain of 1,000,001 slots. Our cached OSM references
+   reach 14,225,511,654: the uint32 parent array alone would be about 53 GiB,
+   before other arrays, and raw IDs exceed uint32 range. This allocation was
+   NOT attempted. The API documents a dense-ID constraint; dense remapping
+   with original-ID lineage is needed before using it on raw OSM identifiers.
+   In-memory label_components uses dense positions and handles sparse keys
+   through from_topology/the adapter. See sparse-id-gap.json.
+
+4. Component-only calls still pay geometry/layout costs.
+   New label_components builds an array view of the entire network, even
+   when callers only need connectivity labels. Public graph-only labelling,
+   or a fast path that adds labels without rewriting geometry, would further
+   reduce memory/conversion overhead. to_arrays already helps when the array
+   representation can be retained between operations, as used here.
+
+5. Remaining application costs are not solved by installation.
+   PBF reference counting, country joins, country partition caching, repeated
+   whole-country routing after one POI edit, selected-ID collection and final
+   serialization remain. The earlier 13-minute country-cache and 14-minute
+   selection/assembly timings have NOT been rerun end-to-end. Snkit's Arrow
+   and array APIs offer further integration opportunities; they do not make
+   these application policies/checkpointing decisions automatically.
+
+Handled, rather than remaining gaps
+
+- from_topology retains distinct coincident identities and string-ID lineage.
+- named split_edges handles repeated visits separated by positive distance;
+  distinct equal-measure cuts remain the guarded exception above.
+- conditional split_edges_at_crossings keeps different-level crossings apart
+  in the tested case (semantics.json). The default geometry-based crossing
+  constructor should not be substituted for OSM identity without that policy.
+- Isolated nodes and parallel edges survive the tested component operations.
+
+Validation and limits
+
+15 application checks pass, including the migrated linker, serial/spawned OSM
+construction, corner/grade semantics, repeated-reference loops, zero-length
+policy and the equal-measure guard, custom IDs, isolated nodes and empty edge
+graphs. The workflow parses
+and dry-runs successfully. The full published graph was read for component
+tests, but the full continental workflow was NOT rebuilt or retimed.
+
+Existing published package files and their November 9 provenance remain the
+previous completed build. A subsequent full run has 35 affected jobs in the
+captured dry run. Corrected legacy geometry operations may change generated
+IDs in other modes; the recovered manual-edit recipe's guards will stop on
+conflicts rather than silently attach edits to different features. Full-mode
+output and curation-ID review therefore remains a release integration check.
+
+Reproduction
+
+With the pinned package active, run:
+  python benchmarks/road_topology.py --sizes 10 30 60 --components 10 100 1000
+  python benchmarks/road_topology.py --sizes 225 --operations topology --legacy
+  python benchmarks/snkit_api_evaluation.py --edges-parquet \
+    data/road_topology/countries/AGO/edges.parquet --max-edges 10000
+  python benchmarks/aftdb_components_evaluation.py --output /tmp/components.json
+  python benchmarks/summarize_snkit_commit.py
+
+Legacy benchmark measurements and local-helper baseline source hashes were
+captured before removal. Optional --baseline-module arguments in evaluation
+scripts refer to an externally supplied historical module; no old application
+implementation is kept as a production fallback. Exact raw measurements,
+source/native/wheel hashes and checks are in results/snkit-commit-evaluation/.
+
+Relevant pinned sources
+
+https://github.com/nismod/snkit/blob/794b8935055b094b4ec961dcfbd412eae3dee0a1/src/snkit/network.py
+https://github.com/nismod/snkit/blob/794b8935055b094b4ec961dcfbd412eae3dee0a1/src/snkit/core.py
+https://github.com/nismod/snkit/blob/794b8935055b094b4ec961dcfbd412eae3dee0a1/src/snkit/operations.py
+https://github.com/nismod/snkit/blob/794b8935055b094b4ec961dcfbd412eae3dee0a1/src/snkit/tiled.py

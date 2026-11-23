@@ -66,6 +66,7 @@ The workflow is split into stages, one rule file per stage:
 2. `rules/process.smk`: build the database from the incoming data
 3. `rules/validate.smk`: compare the database against reference datasets
 4. `rules/plot.smk`: map and chart the finished database
+5. `rules/package.smk`: assemble the ten-file local Zenodo package
 
 The contents of `workflow_tree.txt` show the files read and written by the
 entire workflow. Regenerate it after changing any rule:
@@ -169,6 +170,155 @@ snakemake --cores 1                       # build the published network layers
 snakemake --cores 1 plot_roads_typology   # run a single rule or create an output file
 snakemake --list                          # list each rule
 ```
+
+The default target assembles the ten files from Zenodo record
+[17861120 (v3)](https://zenodo.org/records/17861120) in `data/zenodo/next/`:
+six network GeoPackages, `africa_airport_ourairport.gpkg`, two cost CSVs,
+and `METADATA.xlsx`. The networks and cost tables come from the processing
+rules. The metadata workbook is copied from `data/zenodo/v3/METADATA.xlsx`;
+set `package_metadata` in `config.json` to use another schema workbook.
+Review that workbook if the rebuilt layer schemas change. Using updated inputs
+does not imply identical data or checksums to the historical release.
+
+The workflow still requires manual source data and some intermediate datasets
+without producer rules. In particular, the rail project geometries, corrected
+maritime edges, IWW port workbook, and cost
+spreadsheets must be available at the paths
+declared in `rules/process.smk`. Published v3 network files are reference
+outputs, not substitutes for these inputs. A missing-input error must be
+resolved before the full package can be rebuilt.
+
+Treat `archive/` as a read-only reference to previous preparation work. Stage
+the essential legacy inputs with:
+
+```bash
+python tools/stage_preparation.py
+```
+
+This copies small source files into `incoming/opsis_aftdb_preparation/` and
+records their source paths, sizes, and SHA-256 checksums in `provenance.json`.
+Re-run it as the archive finishes syncing. Missing, recently modified, corrupt,
+or actively journalled files stay pending. Existing staged files are preserved
+if an archive source differs. The Snakemake workflow reads the staged files;
+it has no dependency on the archive directory. Large historical road networks
+and published network outputs are excluded from this staging step.
+
+If the separate rail editing files are absent, run
+`python tools/recover_preparation.py` in the workflow environment after staging.
+It recovers minimal Togo, Kinshasa–Ilebo and Tanzania SGR project geometries
+from the staged legacy preparation network, and selects explicitly named main
+and new Suez Canal features from the Egypt waterways extract. These decisions
+and input hashes are recorded in `derived-provenance.json`. This recovers
+existing authored edits; it does not independently reproduce their research.
+The legacy network copy in `rail_reference/` is used only for this recovery.
+
+Rail project source files stay under the preparation directory; generated
+project networks are written to `data/rail_projects/`. The five supplementary
+road corridors are generated from their waypoint workbooks. Road adjustment,
+column cleanup, and surface processing produce separate intermediate files,
+so the default run includes their required sequence automatically. Published
+speed and lane tag columns retain nullable numeric values; raw tag strings
+remain available in the working topology.
+The initial road topology is generated from the configured Africa OSM extract,
+using the detailed highway classes in the archived preparation, including
+tracks, service roads, construction roads and living streets. Ways are split at shared
+OSM node references through snkit's named-node splitting API, preserving
+grade-separated crossings. The adapter supplies source identities and cut
+locations; snkit performs the topology/geometry edit. Distinct references on
+an equal-measure zero-length run trigger an explicit guard until snkit can
+carry their source occurrence order; see the evaluation/reproducer below.
+Road attributes
+and country codes are written in parallel batches to GeoParquet. Shared OSM
+node references are cached separately, so geometry conversion can be restarted
+without recounting junctions. Results are written in input order to keep IDs
+and node selection deterministic across worker counts. The Suez connections
+use the current canal nodes nearest to the selected port/maritime anchors,
+rather than assuming that historical sequential canal IDs still match.
+Natural Earth labels SDS, SAH and SOL are normalized to SSD, ESH and SOM
+before road country codes are used to join transport modes. Persistent
+country caches let road connectivity process one country at a time instead
+of loading the entire detailed continental road network into memory. Selected
+roads and nodes are gathered in bounded batches, avoiding a large Arrow
+dataset filter over millions of IDs. Road coverage follows the configured
+geographic extract; it does not include Mayotte, Réunion or Saint Helena.
+
+Inland waterways have separate river-topology, port-attachment and final-routing
+rules. A failure or edit in final routing therefore does not discard the
+expensive river topology. River and port network construction can use multiple
+Snakemake cores through `RAYON_NUM_THREADS`. The pinned snkit commit ignores
+the older `SNKIT_PROCESSES` setting. The OSM importer uses spawned processes,
+one native thread per worker, and an int64 reference cache rather than a large
+Python frozenset. Component labels and nearest-edge linking also delegate to
+snkit; published IDs/attributes remain in application format.
+
+`environment.yml` pins snkit to commit
+`794b8935055b094b4ec961dcfbd412eae3dee0a1` (`2.0.0a1`) and includes Rust for
+the source build. This machine's evaluation wheel is installed in
+`.workflow-deps`, leaving the shared base environment intact. Use
+`PYTHONPATH=src:.workflow-deps` with the available workflow Python, as in the
+recorded run commands. Installation provenance and measurements are in
+`results/snkit-commit-evaluation/`; see
+[the evaluation and remaining gaps](docs/snkit-794b893-evaluation.txt).
+The existing published package is the previous completed build; the commit
+evaluation validates fixtures, an actual OSM sample and the full selected-road
+component graph rather than claiming a new continental package rebuild.
+
+The rail base omits four node records referenced by its edges. Those node
+locations are recovered from consistent incident edge endpoints and receive
+modelled provenance. Road adjustment also retains source nodes introduced by
+the supplementary corridors, so those edges have resolvable endpoints.
+
+The curated preparation bundle also includes
+`incoming/opsis_aftdb_preparation/manual_edits/legacy_edits.json`. This small
+recipe preserves supported v3 authorship: 12 rail facility labels, a rail
+comment, the Mwanza ferry-terminal line's operating status, five yacht-club
+spelling corrections, and the additional NBJ airport. NBJ uses the configured
+OurAirports name/location; LAD and its source-derived flights remain separate.
+The rail and IWW edits run before costs and intermodal processing. Stable IDs,
+normalized geometry and expected values guard each field edit; conflicts stop
+the run rather than silently imposing stale values. Edited records cite the
+recovered curation. `results/railways-manual-edits.json` and
+`results/iww-manual-edits.json` record application.
+
+`tools/extract_manual_edits.py` created this recipe once by comparing the first
+refreshed package with `archive/results`, with original rail inputs as evidence
+for the operating-status correction. It refuses to overwrite an existing
+recipe and is not a build dependency. Keep the recipe with the essential
+preparation inputs. Source updates, rail alignment/length discrepancies and
+ambiguous port renamings are not automatically replayed as manual edits.
+See `results/manual-edit-audit.json` for the extraction's review findings.
+
+The initial airport network is rebuilt from the World Bank locations and
+route data. Source country labels are classified with `country_converter`,
+including African island territories. Airport coordinates and names are refined
+using IATA matches to active OurAirports records when available. Routes are
+retained when both endpoints are African airports. This reconstruction may
+differ from the undocumented historical selection; the archived airport
+network is not used as a build input.
+
+Validate the completed package with:
+
+```bash
+python tools/validate_package.py
+python tools/validate_manual_edits.py
+python tools/check_road_corridors.py
+python tools/write_run_manifest.py
+```
+
+The JSON report in `results/package-validation.json` checks the ten-file
+inventory, required v3 columns and layers, database integrity, nonempty layers,
+geometry presence, ID uniqueness, and within-mode and intermodal endpoints.
+It allows changed row counts and checksums. Running the checker on the v3
+reference itself also reports unresolved rail and road endpoints; these are
+data integrity issues rather than requirements to preserve in a rebuilt package.
+After validation passes, the run manifest records code and package SHA-256
+hashes, the execution environment, and staged/recovered input provenance in
+`results/rebuild-manifest.json`.
+The corridor report records waypoint pairs that cross disconnected road
+components. In the 2026-09-28 rebuild, all 19 supplementary pairs connect;
+six primary Madagascar pairs remain disconnected and are listed explicitly
+in `results/road-corridor-connectivity.json`.
+
 Each rule runs one script, and passes every file that script reads or writes as
 a command line argument. The scripts take those paths with
 [click](https://click.palletsprojects.com/), so any of them can also be run on
@@ -181,6 +331,15 @@ script needs.
 `explore/` holds investigations that are not part of the workflow yet.
 `explore/rail_network_port` is exploring rebuilding the rail network from
 OpenStreetMap and applying `trg-rail` edits where they remain necessary.
+
+Road topology implementation and observed performance are recorded in
+[the implementation log](docs/road-topology-implementation.txt), with
+[notes towards a snkit issue](docs/snkit-road-topology-issue.txt).
+[The standalone benchmark](benchmarks/road_topology.py) compares endpoint
+assignment, source-aware splitting and component labelling, with synthetic
+fixtures and an optional read-only GeoParquet sample. Its correctness checks
+distinguish source identity from geometry-only matching. Benchmark JSON, CSV
+summaries and exportable plots are written under `results/snkit-benchmark/`.
 
 ## Acknowlegments, License, Funding
 
