@@ -8,6 +8,7 @@ import igraph as ig
 import numpy as np
 import pandas as pd
 from haversine import haversine
+from shapely.geometry import LineString
 from tqdm import tqdm
 
 from aftdb.utils import (
@@ -226,44 +227,41 @@ def main(
     # Add the suez canal
     suez_canal_nodes = gpd.read_file(suez_network, layer="nodes")
     suez_canal_edges = gpd.read_file(suez_network, layer="edges")
-    nodes = suez_canal_nodes.copy()
-    nodes.rename(columns={"node_id": "to_id", "infra": "to_infra"}, inplace=True)
-
-    edges = [port_edges, suez_canal_edges[["from_node", "to_node", "geometry"]]]
-
-    print(port_nodes.columns)
-    print(nodes.columns)
-
-    # Join some pre-selected ports/maritime points to the Suez canal points
-    m = ckdnearest(
-        port_nodes[["id", "infra", "geometry"]].to_crs(epsg=epsg_meters),
-        suez_canal_nodes[["node_id", "geometry"]].to_crs(epsg=epsg_meters),
-    )
-    m = m.sort_values(by="dist", ascending=True)
-
-    connect_pairs = [
-        ("port1440", "maritime16265", "port", "maritime"),
-        ("port192", "maritime16247", "port", "maritime"),
-        ("port71", "maritime16270", "port", "maritime"),
-        ("port321", "maritime16270", "port", "maritime"),
-        ("maritime2917", "maritime16270", "maritime", "maritime"),
-        ("maritime1606", "maritime16247", "maritime", "maritime"),
-        ("maritime1606", "maritime16265", "maritime", "maritime"),
+    edges = [
+        port_edges,
+        suez_canal_edges[["from_id", "to_id", "from_infra", "to_infra", "geometry"]],
     ]
-    # Create lines between nearest nodes
-    suez_lines = pd.DataFrame(
-        connect_pairs, columns=["from_id", "to_id", "from_infra", "to_infra"]
-    )
 
-    print(suez_lines)
-    print(port_nodes)
-    print(nodes)
-
-    suez_lines["geometry"] = suez_lines.progress_apply(
-        lambda x: add_lines(x, port_nodes, nodes, "id", "to_id"), axis=1
-    )
-    suez_lines.rename(columns={"id": "from_id"}, inplace=True)
-
+    # Keep the authored choice of global port/maritime anchors, but locate
+    # their canal endpoint in the regenerated network. Historical sequential
+    # canal IDs are unstable across OSM snapshots.
+    anchor_ids = [
+        "port_1440",
+        "port192",
+        "port71",
+        "port321",
+        "maritime2917",
+        "maritime1606",
+    ]
+    anchors = port_nodes.loc[
+        port_nodes.id.isin(anchor_ids), ["id", "infra", "geometry"]
+    ]
+    if set(anchors.id) != set(anchor_ids):
+        raise ValueError(
+            "A required Suez connection anchor is missing from the global ports"
+        )
+    canal_targets = suez_canal_nodes[["id", "geometry"]].rename(columns={"id": "to_id"})
+    suez_lines = ckdnearest(
+        anchors.to_crs(epsg=epsg_meters), canal_targets.to_crs(epsg=epsg_meters)
+    ).rename(columns={"id": "from_id", "infra": "from_infra"})
+    source_geometry = anchors.set_index("id").geometry
+    target_geometry = canal_targets.set_index("to_id").geometry
+    suez_lines["to_infra"] = "maritime"
+    suez_lines["geometry"] = [
+        LineString([source_geometry.at[a], target_geometry.at[b]])
+        for a, b in zip(suez_lines.from_id, suez_lines.to_id)
+    ]
+    suez_lines = suez_lines.set_crs(epsg=4326, allow_override=True)
     edges.append(suez_lines[["from_id", "to_id", "from_infra", "to_infra", "geometry"]])
 
     port_edges = gpd.GeoDataFrame(
@@ -391,6 +389,8 @@ def main(
         crs="EPSG:4326",
     )
     port_edges.drop("duplicates", axis=1, inplace=True)
+    port_edges = port_edges.drop_duplicates(["from_id", "to_id"]).reset_index(drop=True)
+    port_edges["id"] = [f"maritimeroute_{i}" for i in range(len(port_edges))]
     port_edges.to_file(
         output_global_network,
         layer="edges",

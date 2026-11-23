@@ -1,8 +1,28 @@
+import json
+from pathlib import Path
+
 import click
 import geopandas as gpd
 from tqdm import tqdm
 
 tqdm.pandas()
+
+LEGACY_CITATION = "Authored preparation edits recovered from Zenodo 17861120 v3 (local archive/results); staged recipe incoming/opsis_aftdb_preparation/manual_edits/legacy_edits.json."
+
+
+def annotate_edits(frame, recipe, mode, layer):
+    identifiers = {
+        p["id"]
+        for p in recipe.get("patches", [])
+        if p["mode"] == mode and p["layer"] == layer
+    }
+    if mode == "iww" and layer == "edges":
+        nodes = {p["id"] for p in recipe.get("patches", []) if p["mode"] == "iww"}
+        identifiers.update(
+            frame.loc[frame.from_id.isin(nodes) | frame.to_id.isin(nodes), "id"]
+        )
+    for index in frame.index[frame.id.isin(identifiers)]:
+        frame.at[index, "source"] = list(frame.at[index, "source"]) + [LEGACY_CITATION]
 
 
 @click.command()
@@ -18,6 +38,8 @@ tqdm.pandas()
 @click.option("--output-roads", required=True, type=click.Path())
 @click.option("--output-railways", required=True, type=click.Path())
 @click.option("--output-iww", required=True, type=click.Path())
+@click.option("--osm-snapshot", required=True)
+@click.option("--legacy-edits", type=click.Path(exists=True))
 def main(
     maritime,
     airports,
@@ -31,8 +53,11 @@ def main(
     output_roads,
     output_railways,
     output_iww,
+    osm_snapshot,
+    legacy_edits,
 ):
     """Add the data-source citation column to every published network layer"""
+    recipe = json.loads(Path(legacy_edits).read_text()) if legacy_edits else {}
     ports_nodes = gpd.read_file(
         maritime,
         layer="nodes",
@@ -49,7 +74,7 @@ def main(
 
     source_other = [
         "UN Global Platform; IMF PortWatch https://portwatch.imf.org/",
-        "Verschuur, J. Global multi-hazard risk to port infrastructure and trade. Mendeley Data. V1, doi: 10.17632/kdyt24tsh5.1 (2022).",
+        "Verschuur, J. Global port supply-chains. Mendeley Data. V1, doi: 10.17632/vzzy3b9gg4.1 (2022).",
         "Modelled",
     ]
 
@@ -71,7 +96,7 @@ def main(
     ].apply(lambda _: source_other, axis=1)
     ports_edges["source"] = [
         [
-            "Verschuur, J. Global multi-hazard risk to port infrastructure and trade. Mendeley Data. V1, doi: 10.17632/kdyt24tsh5.1 (2022).",
+            "Verschuur, J. Global port supply-chains. Mendeley Data. V1, doi: 10.17632/vzzy3b9gg4.1 (2022).",
             "Modelled",
         ]
     ] * len(ports_edges)
@@ -99,7 +124,7 @@ def main(
     air_nodes_df["source"] = [
         [
             "World Bank Group. Global Airports: Locations of airports with international travel. https://datacatalog.worldbank.org/search/dataset/0038117/Global-Airports (2020).",
-            "OurAirports. Airport data. https://ourairports.com/ (accessed June 2025).",
+            "OurAirports. Airport data. https://ourairports.com/data/ (local workflow input snapshot).",
             "Modelled",
         ]
     ] * len(air_nodes_df)
@@ -108,6 +133,12 @@ def main(
             "World Bank Group. Global Airports: Locations of airports with international travel. https://datacatalog.worldbank.org/search/dataset/0038117/Global-Airports (2020)."
         ]
     ] * len(air_edges_df)
+    added_codes = {a["iata_code"] for a in recipe.get("add_airports", [])}
+    for index in air_nodes_df.index[air_nodes_df.iata_code.isin(added_codes)]:
+        air_nodes_df.at[index, "source"] = [
+            "OurAirports. Airport data. https://ourairports.com/data/ (local workflow input snapshot).",
+            LEGACY_CITATION,
+        ]
 
     print(air_nodes_df)
     print(air_edges_df)
@@ -151,12 +182,12 @@ def main(
         "AfDB. Cross-border Road Corridors: The Quest to Integrate Africa.(2019)",
         "Expanding Market Access in Africa and Nurturing Continental Integration. (2023).",
         "Tripartite Transport and Transit Facilitation Programme (TTTFP). https://tttfp.org/corridors/all-corridors/ (2019).",
-        "Open Street Maps. Open Street Maps. https://download.geofabrik.de/ (2021).",
+        f"OpenStreetMap contributors. OSM planet snapshot {osm_snapshot}. https://planet.openstreetmap.org/",
         "Modelled",
     ]
 
     source_other_edges = [
-        "Open Street Maps. Open Street Maps. https://download.geofabrik.de/ (2021).",
+        f"OpenStreetMap contributors. OSM planet snapshot {osm_snapshot}. https://planet.openstreetmap.org/",
         "Modelled",
     ]
 
@@ -173,7 +204,7 @@ def main(
 
     roads_nodes_df["source"] = [
         [
-            "Open Street Maps. Open Street Maps. https://download.geofabrik.de/ (2021).",
+            f"OpenStreetMap contributors. OSM planet snapshot {osm_snapshot}. https://planet.openstreetmap.org/",
             "Modelled",
         ]
     ] * len(roads_nodes_df)
@@ -239,6 +270,8 @@ def main(
         mask_rail_edges2
     ].apply(lambda _: source_rail_edges2, axis=1)
 
+    annotate_edits(rail_nodes_df, recipe, "railways", "nodes")
+    annotate_edits(rail_edges_df, recipe, "railways", "edges")
     rail_nodes_df.to_file(
         output_railways,
         layer="nodes",
@@ -321,6 +354,8 @@ def main(
         axis=1,
     )
 
+    annotate_edits(iww_df_nodes, recipe, "iww", "nodes")
+    annotate_edits(iww_df_edges, recipe, "iww", "edges")
     iww_df_nodes.to_file(
         output_iww,
         layer="nodes",
