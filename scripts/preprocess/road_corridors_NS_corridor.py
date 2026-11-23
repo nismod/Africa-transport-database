@@ -13,10 +13,11 @@ tqdm.pandas()
 @click.option("--road-edges", required=True, type=click.Path(exists=True))
 @click.option("--road-nodes", required=True, type=click.Path(exists=True))
 @click.option("--corridor", required=True, type=click.Path(exists=True))
+@click.option("--country", "countries", multiple=True, required=True)
 @click.option("--output-nodes", required=True, type=click.Path())
 @click.option("--output-edges", required=True, type=click.Path())
-def main(road_edges, road_nodes, corridor, output_nodes, output_edges):
-    """Route the Lobito corridor over the AGO/COD/ZMB road network"""
+def main(road_edges, road_nodes, corridor, countries, output_nodes, output_edges):
+    """Route a corridor's waypoint pairs over the specified countries' roads."""
     epsg_meters = 3395  # To convert geometries to measure distances in meters
 
     # Read the road edges data for Africa
@@ -28,15 +29,20 @@ def main(road_edges, road_nodes, corridor, output_nodes, output_edges):
     # Because main corridors should be along main highways
     # """
 
-    road_edges_df = gpd.read_parquet(road_edges)
-    road_nodes_df = gpd.read_parquet(road_nodes)
-    road_edges_df = road_edges_df[
-        (
-            road_edges_df["from_iso_a3"].isin(["AGO", "COD", "ZMB"])
-            & road_edges_df["to_iso_a3"].isin(["AGO", "COD", "ZMB"])
-        )
-    ]
-    road_nodes_df = road_nodes_df[road_nodes_df["iso_a3"].isin(["AGO", "COD", "ZMB"])]
+    road_edges_df = gpd.read_parquet(
+        road_edges,
+        filters=[
+            ("from_iso_a3", "in", list(countries)),
+            ("to_iso_a3", "in", list(countries)),
+        ],
+    )
+    road_nodes_df = gpd.read_parquet(
+        road_nodes, filters=[("iso_a3", "in", list(countries))]
+    )
+    # Border filtering can remove every incident edge of a source node.
+    # Snap waypoints only to vertices present in this corridor's road graph.
+    connected_nodes = set(road_edges_df.from_id) | set(road_edges_df.to_id)
+    road_nodes_df = road_nodes_df.loc[road_nodes_df.id.isin(connected_nodes)]
 
     road_edges_df = road_edges_df.to_crs(epsg=epsg_meters)
     road_nodes_df = road_nodes_df.to_crs(epsg=epsg_meters)
@@ -91,6 +97,16 @@ def main(road_edges, road_nodes, corridor, output_nodes, output_edges):
             how="left",
         ).reset_index()
 
+        # A shared position can have distinct OSM nodes (for example a bridge).
+        # Keep one deterministic nearest node per original waypoint row before
+        # aligning the start and end tables.
+        corridor_df = (
+            corridor_df.sort_values(["index", "id"])
+            .drop_duplicates("index")
+            .sort_values("index")
+            .reset_index(drop=True)
+        )
+
         corridor_df.rename(columns={"id": st}, inplace=True)
 
         corridor_df.drop(["geometry", "index_right"], axis=1, inplace=True)
@@ -112,6 +128,16 @@ def main(road_edges, road_nodes, corridor, output_nodes, output_edges):
             road_nodes_df[["id", "geometry"]],
             how="left",
         ).reset_index()
+
+        # A shared position can have distinct OSM nodes (for example a bridge).
+        # Keep one deterministic nearest node per original waypoint row before
+        # aligning the start and end tables.
+        corridor_df2 = (
+            corridor_df2.sort_values(["index", "id"])
+            .drop_duplicates("index")
+            .sort_values("index")
+            .reset_index(drop=True)
+        )
 
         corridor_df2.rename(columns={"id": st2}, inplace=True)
 
@@ -193,7 +219,6 @@ def main(road_edges, road_nodes, corridor, output_nodes, output_edges):
             "paved",
             "material",
             "lanes",
-            "width_m",
             "length_m",
             "asset_type",
             "corridor_name",

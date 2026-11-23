@@ -1,7 +1,13 @@
+import json
+from collections import defaultdict
+from pathlib import Path
+
 import click
 import geopandas as gpd
 import numpy as np
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 from tqdm import tqdm
 
 from aftdb.utils import (
@@ -14,6 +20,72 @@ from aftdb.utils import (
 tqdm.pandas()
 
 
+def read_selected_geoparquet(path, column, values):
+    """Filter bounded batches without a huge dataset-wide Arrow predicate."""
+    selected_ids = set(values)
+    source = pq.ParquetFile(path)
+    schema = source.schema_arrow
+    geo = json.loads(schema.metadata[b"geo"])
+    geometry_column = geo["primary_column"]
+    batches = []
+    scanned = retained = 0
+    for batch in source.iter_batches(batch_size=100_000):
+        mask = pa.array(
+            [value in selected_ids for value in batch.column(column).to_pylist()]
+        )
+        selected = batch.filter(mask)
+        if len(selected):
+            batches.append(selected)
+            retained += len(selected)
+        scanned += len(batch)
+        if scanned % 1_000_000 == 0:
+            print(f"Scanned {scanned:,} rows; retained {retained:,}", flush=True)
+    table = pa.Table.from_batches(batches, schema=schema)
+    frame = table.drop([geometry_column]).to_pandas()
+    crs = geo["columns"][geometry_column]["crs"]
+    frame[geometry_column] = gpd.GeoSeries.from_wkb(
+        table[geometry_column].to_numpy(), crs=crs
+    )
+    return gpd.GeoDataFrame(frame, geometry=geometry_column, crs=crs)
+
+
+def select_country_roads(country_roads, targets, main_road_types):
+    """Retain the original POI-to-main-road paths without repeated full scans."""
+    graph = create_igraph_from_dataframe(
+        country_roads[["from_id", "to_id", "id", "length_m"]]
+    )
+    clustering = graph.connected_components()
+    membership = dict(zip(graph.vs["name"], clustering.membership))
+    targets_by_component = defaultdict(list)
+    for target in targets:
+        if target in membership:
+            targets_by_component[membership[target]].append(target)
+    edge_groups = country_roads.groupby(
+        country_roads.from_id.map(membership), sort=False
+    ).indices
+    vertices_by_component = {component: [] for component in targets_by_component}
+    for vertex, component in enumerate(clustering.membership):
+        if component in vertices_by_component:
+            vertices_by_component[component].append(vertex)
+    selected = []
+    for component in sorted(targets_by_component, key=lambda c: -len(edge_groups[c])):
+        connected_roads = country_roads.iloc[edge_groups[component]]
+        main = connected_roads.loc[connected_roads.tag_highway.isin(main_road_types)]
+        if main.empty:
+            selected.extend(connected_roads.id.tolist())
+        else:
+            subgraph = graph.induced_subgraph(vertices_by_component[component])
+            paths, _ = network_od_path_estimations(
+                subgraph,
+                main.from_id.iloc[0],
+                targets_by_component[component],
+                "length_m",
+                "id",
+            )
+            selected.extend(edge for path in paths for edge in path)
+    return selected
+
+
 @click.command()
 @click.option("--population", required=True, type=click.Path(exists=True))
 @click.option("--airports", required=True, type=click.Path(exists=True))
@@ -22,6 +94,7 @@ tqdm.pandas()
 @click.option("--railways", required=True, type=click.Path(exists=True))
 @click.option("--road-edges", required=True, type=click.Path(exists=True))
 @click.option("--road-nodes", required=True, type=click.Path(exists=True))
+@click.option("--road-country-cache", required=True, type=click.Path(exists=True))
 @click.option("--output-nodes", required=True, type=click.Path())
 @click.option("--output-edges", required=True, type=click.Path())
 @click.option("--output-main-roads", required=True, type=click.Path())
@@ -33,6 +106,7 @@ def main(
     railways,
     road_edges,
     road_nodes,
+    road_country_cache,
     output_nodes,
     output_edges,
     output_main_roads,
@@ -82,6 +156,7 @@ def main(
                 "IWW ferry terminal",
                 "IWW pier/dock",
                 "IWW yatch club",
+                "IWW yacht club",
             ],
             "id_column": "id",
             "iso_column": "iso3",
@@ -104,16 +179,11 @@ def main(
     node_id_column = "road_id"
     road_type_column = "tag_highway"
     main_road_types = ["trunk", "motorway", "primary", "secondary"]
-    road_edges_df = gpd.read_parquet(road_edges)
-    road_nodes_df = gpd.read_parquet(road_nodes)
-    road_nodes_df.rename(columns={"id": node_id_column}, inplace=True)
-    road_edges_df = road_edges_df.to_crs(epsg=epsg_meters)
-    road_edges_df["length_m"] = road_edges_df.geometry.length
-    road_nodes_df = road_nodes_df.to_crs(epsg=epsg_meters)
-
-    main_roads = road_edges_df[road_edges_df[road_type_column].isin(main_road_types)][
-        road_id_column
-    ].values.tolist()
+    main_roads = pq.read_table(
+        road_edges,
+        columns=[road_id_column],
+        filters=[(road_type_column, "in", main_road_types)],
+    )[road_id_column].to_pylist()
 
     all_point_locations_df = []
     all_polygon_locations_df = []
@@ -160,21 +230,20 @@ def main(
         )
         connection_type["Polygon"] = all_polygon_locations_df
 
-    countries = list(set(countries))
+    countries = sorted({code for code in countries if isinstance(code, str) and code})
     nearest_roads = []
-    for m_c in countries:
-        country_roads = road_edges_df[
-            (road_edges_df["from_iso_a3"] == m_c) | (road_edges_df["to_iso_a3"] == m_c)
-        ]
-        connected_nodes = list(
-            set(
-                country_roads.from_id.values.tolist()
-                + country_roads.to_id.values.tolist()
-            )
+    for m_c in sorted(countries):
+        folder = Path(road_country_cache) / m_c
+        if not folder.exists():
+            print(f"* No source roads for country - {m_c}", flush=True)
+            continue
+        country_roads = gpd.read_parquet(folder / "edges.parquet").to_crs(
+            epsg=epsg_meters
         )
-        country_nodes = road_nodes_df[
-            road_nodes_df[node_id_column].isin(connected_nodes)
-        ]
+        country_nodes = gpd.read_parquet(folder / "nodes.parquet").to_crs(
+            epsg=epsg_meters
+        )
+        country_nodes.rename(columns={"id": node_id_column}, inplace=True)
         if len(country_roads.index) > 0:
             targets = []
             for key, location_df in connection_type.items():
@@ -216,52 +285,20 @@ def main(
 
             if len(targets) > 0:
                 targets = list(set(targets))
-                graph = create_igraph_from_dataframe(
-                    country_roads[["from_id", "to_id", road_id_column, "length_m"]]
+                nearest_roads.extend(
+                    select_country_roads(country_roads, targets, main_road_types)
                 )
-                A = sorted(
-                    graph.connected_components().subgraphs(),
-                    key=lambda l: len(l.es[road_id_column]),
-                    reverse=True,
-                )
-                for j in range(len(A)):
-                    connected_edges = A[j].es[road_id_column]
-                    connected_roads_df = country_roads[
-                        country_roads[road_id_column].isin(connected_edges)
-                    ]
-                    connected_nodes = list(
-                        set(
-                            connected_roads_df.from_id.values.tolist()
-                            + connected_roads_df.to_id.values.tolist()
-                        )
-                    )
-                    sinks = [t for t in targets if t in connected_nodes]
-                    if len(sinks) > 0:
-                        source_df = connected_roads_df[
-                            connected_roads_df[road_type_column].isin(main_road_types)
-                        ]
-                        if len(source_df.index) > 0:
-                            source = source_df.from_id.values[0]
-                            n_r, _ = network_od_path_estimations(
-                                A[j], source, sinks, "length_m", road_id_column
-                            )
-                            connected_roads = list(
-                                {item for sublist in n_r for item in sublist}
-                            )
-                            nearest_roads += connected_roads
-                        else:
-                            nearest_roads += connected_edges
 
         print(f"* Done with country - {m_c}")
 
     nearest_roads = list(set(nearest_roads + main_roads))
-    nearest_roads = road_edges_df[road_edges_df[road_id_column].isin(nearest_roads)]
+    print(f"Reading {len(nearest_roads):,} selected roads", flush=True)
+    nearest_roads = read_selected_geoparquet(road_edges, road_id_column, nearest_roads)
     nearest_roads = nearest_roads.to_crs(epsg=4326)
     connected_nodes = list(
         set(nearest_roads.from_id.values.tolist() + nearest_roads.to_id.values.tolist())
     )
-    nearest_nodes = road_nodes_df[road_nodes_df[node_id_column].isin(connected_nodes)]
-    nearest_nodes.rename(columns={node_id_column: "id"}, inplace=True)
+    nearest_nodes = read_selected_geoparquet(road_nodes, "id", connected_nodes)
     nearest_nodes = nearest_nodes.to_crs(epsg=4326)
 
     edges = nearest_roads[
