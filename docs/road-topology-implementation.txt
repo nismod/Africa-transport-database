@@ -37,8 +37,8 @@ Current implementation
 
    IDs: road_n{osm_node_ref}, road_w{way_id}_{segment_number}. Preserve parent
    way IDs, segment order, tags and complete geometry when splitting. Link
-   highway classes normalize to their parent class. Lengths use EPSG:3395
-   projected coordinate differences; they are not geodesic measurements.
+   highway classes normalize to their parent class. Lengths are WGS84
+   geodesic (pyproj Geod); before 2026-12 they used EPSG:3395 coordinates.
 
 2. Parallel batches and output
    Eight workers were used; CLI supports 1..16. Batches stop at 5,000 ways or
