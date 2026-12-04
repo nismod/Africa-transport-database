@@ -11,7 +11,7 @@ rule package_file:
     wildcard_constraints:
         filename="(?:" + "|".join(re.escape(name) for name in PACKAGE_INPUTS) + ")",
     shell:
-        "cp {input:q} {output:q}"
+        "install -m 644 {input:q} {output:q}"
 
 
 rule build_metadata:

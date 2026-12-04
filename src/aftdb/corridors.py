@@ -81,6 +81,9 @@ def route_legs(graph_edges, legs, limits=None):
         (frame.cost.to_numpy() + 1e-6, (frame.low.to_numpy(), frame.high.to_numpy())),
         shape=(n, n),
     )
+    # Symmetrise once: dijkstra(directed=False) rebuilds the symmetric matrix
+    # on every call, which dominates on continent-scale graphs.
+    matrix = (matrix + matrix.T).tocsr()
     edge_of = pd.Series(frame.id.to_numpy(), index=frame.key.to_numpy())
     vertex = pd.Series(np.arange(n), index=names)
     if limits is None:
@@ -96,7 +99,7 @@ def route_legs(graph_edges, legs, limits=None):
     for source, (targets, limit) in by_source.items():
         origin = int(vertex[source])
         _, predecessors = dijkstra(
-            matrix, directed=False, indices=origin, limit=limit,
+            matrix, directed=True, indices=origin, limit=limit,
             return_predecessors=True,
         )
         for target in targets:

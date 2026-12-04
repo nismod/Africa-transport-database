@@ -68,6 +68,9 @@ class SparseGraph:
             ),
             shape=(self.n, self.n),
         )
+        # Symmetrise once: dijkstra(directed=False) rebuilds the symmetric
+        # matrix on every call.
+        self.matrix = (self.matrix + self.matrix.T).tocsr()
         self.edge_of = pd.Series(frame.id.to_numpy(), index=frame.key.to_numpy())
         self.vertex = pd.Series(np.arange(self.n), index=names)
         self.names = names
@@ -83,7 +86,7 @@ class SparseGraph:
             return None
         distance, predecessors, origin = dijkstra(
             self.matrix,
-            directed=False,
+            directed=True,
             indices=indices,
             limit=limit,
             min_only=True,
