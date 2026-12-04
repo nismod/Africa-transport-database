@@ -38,10 +38,15 @@ BASEMAP_LAKES = f"{INCOMING}/natural_earth/ne_10m_lakes.shp"
 COUNTRY_CODES = f"{INCOMING}/natural_earth/country_codes.csv"
 
 # Frequently reused source datasets.
-AFRICA_ADM0 = (
+AFRICA_ADM0_USGS = (
     f"{INCOMING}/usgs_2021_africa/a. Africa_GIS Shapefiles/"
     "AFR_Political_ADM0_Boundaries.shp"
 )
+# Geographic scope (tracked): Africa plus listed islands and territories.
+AFRICA_SCOPE = "africa_scope.json"
+# Country boundaries for ISO3 attribution in every mode: USGS Africa ADM0 first
+# (Western Sahara whole), then scope parts and Natural Earth for the rest.
+AFRICA_ADM0 = f"{DATA}/boundaries/africa_adm0.gpkg"
 USGS_PORTS = (
     f"{INCOMING}/usgs_2021_africa/a. Africa_GIS Shapefiles/"
     "AFR_Infra_Transport_Ports.shp"

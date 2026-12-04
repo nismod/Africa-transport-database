@@ -385,6 +385,23 @@ rule osm_road_references:
         """
 
 
+rule africa_boundaries:
+    """Country boundaries for ISO3 attribution, shared by every mode."""
+    input:
+        script=f"{PREPROCESS}/africa_boundaries.py",
+        africa_adm0=AFRICA_ADM0_USGS,
+        countries=BASEMAP_COUNTRIES,
+        scope=AFRICA_SCOPE,
+    output:
+        boundaries=AFRICA_ADM0,
+    shell:
+        """
+        python {input.script:q} --africa-adm0 {input.africa_adm0:q} \
+            --countries {input.countries:q} --scope {input.scope:q} \
+            --output {output.boundaries:q}
+        """
+
+
 rule osm_road_network:
     """Build the initial road topology from the configured OSM snapshot."""
     input:
@@ -392,7 +409,7 @@ rule osm_road_network:
         helper="src/aftdb/osm.py",
         references=f"{DATA}/road_topology/shared_nodes.parquet",
         pbf=f"{INCOMING}/osm/africa-roads-{OSM_SNAPSHOT}.osm.pbf",
-        countries=BASEMAP_COUNTRIES,
+        countries=AFRICA_ADM0,
     output:
         edges=temp(f"{INCOMING}/africa_roads/edges_with_topology.gpq"),
         nodes=temp(f"{INCOMING}/africa_roads/nodes_with_topology.gpq"),

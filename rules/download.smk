@@ -137,12 +137,14 @@ rule africa_clip_polygon:
     input:
         script=f"{PREPROCESS}/africa_extent.py",
         countries=BASEMAP_COUNTRIES,
+        scope=AFRICA_SCOPE,
     output:
         polygon=f"{INCOMING}/osm/africa.geojson",
     shell:
         """
         python "{input.script}" \
             --countries "{input.countries}" \
+            --scope "{input.scope}" \
             --output-polygon "{output.polygon}"
         """
 
@@ -244,7 +246,7 @@ rule extract_usgs_africa_gis:
     input:
         zip=f"{INCOMING}/usgs_2021_africa/Africa_GIS Supporting Data.zip"
     output:
-        boundaries=AFRICA_ADM0,
+        boundaries=AFRICA_ADM0_USGS,
         ports=USGS_PORTS,
         facilities=(
             f"{INCOMING}/usgs_2021_africa/a. Africa_GIS Shapefiles/"
