@@ -12,6 +12,7 @@ from shapely.geometry import LineString
 from tqdm import tqdm
 
 from aftdb.utils import (
+    geodesic_lengths,
     add_iso_code,
     add_lines,
     ckdnearest,
@@ -275,12 +276,10 @@ def main(
         lambda x: f"maritimeroute_{x.id}", axis=1
     )
     port_edges["length_degree"] = port_edges.geometry.length
-    port_edges = port_edges.to_crs("+proj=cea")
-    port_edges["distance"] = 0.001 * port_edges.geometry.length
-    port_edges = port_edges.to_crs(epsg=4326)
-    port_edges["distance_km"] = port_edges.progress_apply(
-        lambda x: modify_distance(x), axis=1
-    )
+    # Geodesic route length; segments crossing the antimeridian are measured
+    # the short way round, so no special case is needed.
+    port_edges["distance"] = 0.001 * geodesic_lengths(port_edges.geometry)
+    port_edges["distance_km"] = port_edges["distance"]
     port_edges.to_file(
         output_global_network,
         layer="edges",

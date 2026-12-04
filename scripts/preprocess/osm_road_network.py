@@ -20,6 +20,7 @@ from shapely import points, to_wkb
 from shapely.geometry import LineString
 
 from aftdb.osm import ReferenceCounter
+from aftdb.utils import geodesic_lengths
 
 
 def geo_schema(fields, geometry_type):
@@ -183,7 +184,7 @@ def convert_batch(ways):
             )
         network = snkit.split_edges(network, locations)
     edges = network.edges.copy()
-    edges["length_m"] = edges.to_crs(3395).length.to_numpy()
+    edges["length_m"] = geodesic_lengths(edges.geometry)
     edges = edges.loc[edges.length_m > 0].copy()
     if edges.empty:
         return [], []

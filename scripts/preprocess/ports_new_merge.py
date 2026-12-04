@@ -9,7 +9,11 @@ from haversine import haversine
 from shapely.geometry import LineString
 from tqdm import tqdm
 
-from aftdb.utils import network_od_path_estimations
+from aftdb.utils import (
+    geodesic_lengths,
+    network_od_path_estimations,
+    sjoin_nearest_geodesic,
+)
 
 tqdm.pandas()
 
@@ -203,9 +207,7 @@ def main(
     terminal_rows = merged_gdf["infra"] == OIL_TERMINAL
     left_join = pd.concat(
         [
-            gpd.sjoin_nearest(
-                merged_gdf[~terminal_rows], port_df, how="left", max_distance=3000
-            ),
+            sjoin_nearest_geodesic(merged_gdf[~terminal_rows], port_df, 3000),
             # Same columns, but never matched to a port.
             gpd.sjoin_nearest(
                 merged_gdf[terminal_rows], port_df, how="left", max_distance=1e-9
@@ -214,9 +216,7 @@ def main(
     )
 
     # Perform spatial join: 'right' to keep all rows from merged_gdf
-    right_join = gpd.sjoin_nearest(
-        port_df, merged_gdf[~terminal_rows], how="left", max_distance=3000
-    )
+    right_join = sjoin_nearest_geodesic(port_df, merged_gdf[~terminal_rows], 3000)
 
     # Now union the two (include only unmatched rows from the right join)
     # Filter rows in right_join where df index is missing => unmatched
@@ -344,12 +344,10 @@ def main(
         lambda x: f"maritimeroute_{x.id}", axis=1
     )
     port_edges["length_degree"] = port_edges.geometry.length
-    port_edges = port_edges.to_crs("+proj=cea")
-    port_edges["distance"] = 0.001 * port_edges.geometry.length
-    port_edges = port_edges.to_crs(epsg=4326)
-    port_edges["distance_km"] = port_edges.progress_apply(
-        lambda x: modify_distance(x), axis=1
-    )
+    # Geodesic route length; segments crossing the antimeridian are measured
+    # the short way round, so no special case is needed.
+    port_edges["distance"] = 0.001 * geodesic_lengths(port_edges.geometry)
+    port_edges["distance_km"] = port_edges["distance"]
     port_edges.to_file(
         output_global_network,
         layer="edges",
@@ -485,6 +483,8 @@ def main(
         }
     )
 
+    # Publish nodes in EPSG:4326 like every other layer (they were World Mercator).
+    africa_nodes = africa_nodes.to_crs(epsg=4326)
     africa_nodes.to_file(
         output_africa_network,
         layer="nodes",

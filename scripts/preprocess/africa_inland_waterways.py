@@ -7,6 +7,7 @@ from tqdm import tqdm
 
 from aftdb.iww import get_components_and_size
 from aftdb.utils import (
+    geodesic_lengths,
     add_iso_code,
     network_od_path_estimations,
 )
@@ -104,7 +105,7 @@ def main(output_network_edges, output_network_nodes, africa_adm0, output_network
         columns={"iso3": "to_iso_a3", "infra": "to_infra"}, inplace=True
     )
     africa_edges.drop("node_id", axis=1, inplace=True)
-    africa_edges["length_m"] = africa_edges.geometry.length
+    africa_edges["length_m"] = geodesic_lengths(africa_edges.geometry)
     africa_edges, africa_nodes = get_components_and_size(
         africa_edges, africa_nodes, network_crs=epsg_meters
     )

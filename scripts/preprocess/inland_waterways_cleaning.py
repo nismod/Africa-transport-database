@@ -9,6 +9,7 @@ from shapely.geometry import LineString
 from tqdm import tqdm
 
 from aftdb.utils import (
+    geodesic_lengths,
     add_iso_code,
     components,
     create_network_from_nodes_and_edges,
@@ -203,7 +204,7 @@ def main(iww_ports, congo_rivers, south_sudan, africa_adm0, output_network):
         columns={"iso3": "to_iso_a3", "infra": "to_infra"}, inplace=True
     )
     africa_edges.drop("node_id", axis=1, inplace=True)
-    africa_edges["length_m"] = africa_edges.geometry.length
+    africa_edges["length_m"] = geodesic_lengths(africa_edges.geometry)
     africa_edges.rename(
         columns={"edge_id": "id", "from_node": "from_id", "to_node": "to_id"},
         inplace=True,
