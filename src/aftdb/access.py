@@ -24,6 +24,9 @@ from scipy.sparse.csgraph import dijkstra
 GEOD = Geod(ellps="WGS84")
 ACCESS_BUFFER_M = 250.0
 ACCESS_PATH_LIMIT_M = 30_000.0
+# An access node further than this from the anchor belongs to a long road
+# segment that only passes near the area; it is not an access road.
+MAX_ACCESS_LINK_M = 5_000.0
 
 
 def geodesic_m(a, b):
@@ -213,7 +216,8 @@ def access_roads(area, anchor, edges):
 
     A way counts if it crosses the area boundary or comes within
     ACCESS_BUFFER_M of it from outside; ways lying entirely inside the area do
-    not. Its access node is the way's node nearest the anchor.
+    not. Its access node is the way's node nearest the anchor; ways whose
+    nearest node is over MAX_ACCESS_LINK_M away are skipped.
     """
     zone = buffer_m(area, ACCESS_BUFFER_M)
     candidates = edges.iloc[edges.sindex.query(zone, predicate="intersects")]
@@ -241,6 +245,8 @@ def access_roads(area, anchor, edges):
             GEOD.inv(anchor.x, anchor.y, x, y)[2] for x, y in ends.point.to_list()
         ]
         best = int(np.argmin(distance))
+        if distance[best] > MAX_ACCESS_LINK_M:
+            continue
         rows.append(
             {
                 "osm_way_id": way,

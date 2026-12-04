@@ -3,6 +3,7 @@ from pathlib import Path
 
 import click
 import geopandas as gpd
+from shapely.geometry import LineString
 import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
@@ -83,9 +84,22 @@ def main(
         ends[end] = points
         corridor_df[f"{end}_iso3"] = country_of(points, countries)
     # One routing graph: the selected network plus the full topology (all
-    # classes) of every country a corridor waypoint lies in.
+    # classes) of every country a corridor leg could pass through: those
+    # within a quarter of the leg length (at least 1 degree) of its straight line.
+    corridors_lines = gpd.GeoSeries(
+        [
+            LineString([a, b]).buffer(max(1.0, 0.25 * a.distance(b)))
+            for a, b in zip(ends["start"].geometry, ends["end"].geometry)
+        ],
+        crs=4326,
+    )
+    crossed = set(
+        countries.iloc[
+            countries.sindex.query(corridors_lines, predicate="intersects")[1]
+        ].ADM0_A3
+    )
     leg_countries = sorted(
-        {c for c in set(corridor_df.start_iso3) | set(corridor_df.end_iso3)
+        {c for c in crossed | set(corridor_df.start_iso3) | set(corridor_df.end_iso3)
          if (cache / c).exists()}
     )
     columns = ["id", "from_id", "to_id", "tag_highway", "length_m"]

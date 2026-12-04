@@ -38,6 +38,16 @@ class AccessTests(unittest.TestCase):
         # The access node is the way's node nearest the anchor (inside the area).
         self.assertEqual(crossing.node, "b")
 
+    def test_long_segments_passing_near_are_not_access_roads(self):
+        # One segment touching the area whose ends are both ~110 km away.
+        edges = gpd.GeoDataFrame(
+            {"id": ["long"], "from_id": ["p"], "to_id": ["q"], "osm_way_id": [9],
+             "length_m": [222000.0]},
+            geometry=[LineString([(-1.0, 0.0105), (1.0, 0.0105)])],
+            crs=4326,
+        )
+        self.assertTrue(access_roads(self.area, Point(0, 0), edges).empty)
+
     def test_sparse_graph_paths_from_nearest_source(self):
         edges = pd.DataFrame(
             {
