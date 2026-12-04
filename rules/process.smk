@@ -246,14 +246,19 @@ rule rail_data_cleaning:
     """Build project intermediates in working data, then merge the rail network."""
     input:
         utils="src/aftdb/utils.py",
+        rail="src/aftdb/rail.py",
         script=f"{PREPROCESS}/rail_data_cleaning.py",
+        authored_edits="manual_edits/authored_edits.json",
         africa_adm0=AFRICA_ADM0,
         guinea_rail=f"{PREPARATION}/rail_projects/guinea_rail.shp",
         simandou=f"{PREPARATION}/rail_projects/17D.1.gpkg",
         togo=f"{PREPARATION}/rail_projects/togo_lines.gpkg",
         team=f"{PREPARATION}/rail_projects/Team.gpkg",
-        dar_es=f"{PREPARATION}/rail_projects/Dar_es.gpkg",
-        eastafrica=f"{PREPARATION}/rail_projects/eastafrica_rail.gpkg",
+        # Isaka and East Africa are recovered from the v3 legacy network by
+        # tools/recover_preparation.py; the staged Dar_es.gpkg and
+        # eastafrica_rail.gpkg are different editions and are not used.
+        isaka=f"{PREPARATION}/rail_projects/isaka_kigali_gitega_lines.gpkg",
+        eastafrica=f"{PREPARATION}/rail_projects/eastafrica_lines.gpkg",
         kinshasa=f"{PREPARATION}/rail_projects/kinsasha_rail.gpkg",
         tanzania_sgr=f"{PREPARATION}/rail_projects/tanzania_sgr_lines.gpkg",
         africa_railways=f"{INCOMING}/africa_rail_network/network_data/africa_railways.gpkg",
@@ -269,6 +274,9 @@ rule rail_data_cleaning:
         tanzania_sgr=f"{DATA}/rail_projects/tanzania_standard_gauge_railway.gpkg",
         standard_gauge=f"{DATA}/rail_projects/standard_gauge_railway.gpkg",
         network=f"{DATA}/infrastructure/africa_railways_network_uncurated.gpkg",
+        gaps=f"{RESULTS}/rail-connectivity-gaps.csv",
+        watch=f"{RESULTS}/rail-connectivity-gaps-watch.csv",
+        joins=f"{RESULTS}/rail-connectivity-joins.csv",
     params:
         corridor_dir=f"{PREPARATION}/rail_projects",
         project_output_dir=f"{DATA}/rail_projects",
@@ -280,6 +288,9 @@ rule rail_data_cleaning:
             --africa-rail-nodes "{input.africa_rail_nodes}" \
             --corridor-dir "{params.corridor_dir}" \
             --project-output-dir "{params.project_output_dir}" \
+            --authored-edits "{input.authored_edits}" \
+            --gap-report "{output.gaps}" \
+            --join-report "{output.joins}" \
             --output-network "{output.network}"
         """
 

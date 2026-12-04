@@ -9,6 +9,15 @@ import pandas as pd
 from shapely.geometry import LineString, Point
 from tqdm import tqdm
 
+from aftdb.rail import (
+    RailGraph,
+    add_authored_connectors,
+    clip_to_base,
+    connectivity_gaps,
+    delete_base_edges,
+    join_dangling_ends,
+    set_line_status,
+)
 from aftdb.utils import (
     add_iso_code,
     ckdnearest,
@@ -80,6 +89,10 @@ def restore_missing_endpoint_nodes(edges, nodes):
 @click.option("--output-network", required=True, type=click.Path())
 @click.option("--corridor-dir", required=True, type=click.Path(exists=True))
 @click.option("--project-output-dir", required=True, type=click.Path())
+@click.option("--authored-edits", required=True, type=click.Path(exists=True))
+@click.option("--gap-report", required=True, type=click.Path())
+@click.option("--join-report", required=True, type=click.Path())
+@click.option("--join-threshold-m", default=300.0, show_default=True)
 def main(
     africa_adm0,
     africa_railways,
@@ -87,9 +100,17 @@ def main(
     output_network,
     corridor_dir,
     project_output_dir,
+    authored_edits,
+    gap_report,
+    join_report,
+    join_threshold_m,
 ):
     """Build the Africa railway network from OSM and corridor project data"""
     epsg_meters = 3395  # To convert geometries to measure distances in meters
+    with open(authored_edits, encoding="utf8") as fh:
+        authored = json.load(fh)
+    clips = {clip["line"]: clip for clip in authored.get("rail_project_clips", [])}
+    base_edges_for_clips = gpd.read_file(africa_railways, layer="edges")
 
     # Read a number of rail network files and convert them to networks first
 
@@ -159,10 +180,10 @@ def main(
         },
         {
             "project_name": "Isaka Kigali Gitega Railway",
-            "points_file": "Dar_es.gpkg",
-            "lines_file": "Dar_es.gpkg",
-            "points_layer": "dar_es_points",
-            "lines_layer": "dar_es_lines",
+            "points_file": "isaka_kigali_gitega_lines.gpkg",
+            "lines_file": "isaka_kigali_gitega_lines.gpkg",
+            "points_layer": "nodes",
+            "lines_layer": "lines",
             "project_attributes": {
                 "country": "Tanzania-Rwanda-Burundi",
                 "status": "proposed",
@@ -174,10 +195,10 @@ def main(
         },
         {
             "project_name": "East Africa Railway",
-            "points_file": "eastafrica_rail.gpkg",
-            "lines_file": "eastafrica_rail.gpkg",
-            "points_layer": "eastafrica_points",
-            "lines_layer": "eastafrica_edges",
+            "points_file": "eastafrica_lines.gpkg",
+            "lines_file": "eastafrica_lines.gpkg",
+            "points_layer": "nodes",
+            "lines_layer": "lines",
             "project_attributes": {
                 "country": "Kenya-Uganda-DRC-Rwanda-Burundi-South Sudan-Ethopia",
                 "status": "proposed",
@@ -210,7 +231,7 @@ def main(
             "lines_layer": "lines",
             "project_attributes": {
                 "country": "Tanzania",
-                "status": "contruction",
+                "status": "construction",
                 "mode": "mixed",
                 "gauge": 1435,
                 "line": "Tanzania SGR Project",
@@ -310,6 +331,8 @@ def main(
                 "Tanzania Standard Gauge Railway",
                 "Togo Rail",
                 "Standard Gauge Railway",
+                "Isaka Kigali Gitega Railway",
+                "East Africa Railway",
             ]:
                 df_lines = df_lines[
                     [
@@ -327,6 +350,22 @@ def main(
                 df_lines = df_lines[
                     ["country", "line", "status", "mode", "gauge", "geometry"]
                 ]
+
+            for line_name in set(df_lines["line"]) & set(clips):
+                selected = df_lines["line"] == line_name
+                clipped = clip_to_base(
+                    df_lines[selected],
+                    base_edges_for_clips,
+                    clips[line_name]["clip_within_m_of_base"],
+                )
+                print(
+                    f"* Clipped {line_name} to {clipped.to_crs(epsg_meters).length.sum() / 1000:.1f} km"
+                )
+                df_lines = gpd.GeoDataFrame(
+                    pd.concat([df_lines[~selected], clipped], ignore_index=True),
+                    geometry="geometry",
+                    crs=df_lines.crs,
+                )
 
             df_crs = int(str(df_lines.crs).split(":")[1])
 
@@ -470,6 +509,9 @@ def main(
             layer="edges",
         )
         max_edge_id = max(rail_edges.oid.values.tolist())
+        rail_edges = delete_base_edges(
+            rail_edges, authored.get("rail_base_edge_deletions", [])
+        )
         df_crs = int(str(rail_edges.crs).split(":")[1])
         rail_nodes_path = africa_rail_nodes
         with open(rail_nodes_path, encoding="utf8") as fh:
@@ -478,6 +520,8 @@ def main(
         rail_nodes = rail_nodes.to_crs(epsg=4326)
         rail_nodes = restore_missing_endpoint_nodes(rail_edges, rail_nodes)
         max_node_id = max(rail_nodes.oid.values.tolist())
+        base_max_node_id = max_node_id
+        base_max_edge_id = max_edge_id
 
         select_ids = list(
             set(
@@ -577,6 +621,39 @@ def main(
 
         all_edges = pd.concat(all_edges, axis=0, ignore_index=True)
         all_nodes = pd.concat(all_nodes, axis=0, ignore_index=True)
+        all_edges = gpd.GeoDataFrame(all_edges, geometry="geometry", crs=rail_edges.crs)
+        all_nodes = gpd.GeoDataFrame(all_nodes, geometry="geometry", crs=rail_edges.crs)
+        all_edges = set_line_status(all_edges, authored.get("rail_line_status", []))
+
+        # Close T-junctions: project line ends that stop short of (or overshoot)
+        # another line mid-span are joined to the nearest edge, not only to the
+        # nearest node. Then add authored connectors for reviewed gaps.
+        graph = RailGraph(all_edges, all_nodes)
+        project_nodes = set(all_nodes.oid[all_nodes.oid > base_max_node_id])
+        joins = join_dangling_ends(graph, project_nodes, join_threshold_m)
+        joins += add_authored_connectors(graph, authored.get("rail_connectors", []))
+        project_edges = set(all_edges.oid[all_edges.oid > base_max_edge_id]) | {
+            oid for oid in graph.current_edges().oid if oid > base_max_edge_id
+        }
+        gaps, watch = connectivity_gaps(
+            graph,
+            project_edges,
+            [
+                "East Africa Standard Gauge Railway",
+                "Ethio-Djibouti Railway",
+                "Great Lakes Line (Kisangani – Ubundu)",
+                "Tema-Ouagadougou Railway",
+                "Lomé – Cinkassé Railway",
+                "Conakry-Kankan Railway",
+            ],
+        )
+        os.makedirs(os.path.dirname(gap_report) or ".", exist_ok=True)
+        gaps.to_csv(gap_report, index=False)
+        watch.to_csv(gap_report.replace(".csv", "-watch.csv"), index=False)
+        pd.DataFrame(joins).to_csv(join_report, index=False)
+        print(watch.to_string(index=False))
+        all_edges = graph.current_edges()
+        all_nodes = graph.current_nodes()
 
         edges, nodes = components(
             all_edges, all_nodes, "oid", "oid", "source", "target"

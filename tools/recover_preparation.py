@@ -14,11 +14,27 @@ from pathlib import Path
 import geopandas as gpd
 
 ROOT = Path("incoming/opsis_aftdb_preparation")
+BASE_RAILWAYS = Path("incoming/africa_rail_network/network_data/africa_railways.gpkg")
+ISAKA = "Isaka - Kigali - Gitega Standard Gauge Railway"
+EAST_AFRICA = "East Africa Standard Gauge Railway"
 
 
 def digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def same_recovery(target, lines):
+    """Whether a recovered file already holds exactly this selection."""
+    existing = gpd.read_file(target, layer="lines")
+    if len(existing) != len(lines):
+        return False
+    existing = existing.reset_index(drop=True)
+    expected = lines.reset_index(drop=True)
+    return bool(
+        existing.geometry.geom_equals_exact(expected.geometry, 1e-9).all()
+        and (existing.line.values == expected.line.values).all()
+    )
 
 
 def main():
@@ -27,15 +43,28 @@ def main():
     if source.exists():
         edges = gpd.read_file(source, layer="edges")
         nodes = gpd.read_file(source, layer="nodes")
+        # Legacy edges that kept their pinned base-network ID are base trg-rail
+        # edges, not authored project geometry (e.g. the Mtwara line). The base
+        # network supplies them, so recovering them would add a second copy.
+        base_ids = set(
+            gpd.read_file(BASE_RAILWAYS, layer="edges", ignore_geometry=True).oid
+        )
+        legacy_numbers = edges.id.str.extract(r"(\d+)$")[0].astype("int64")
+        project = ~legacy_numbers.isin(base_ids)
         selections = {
             "togo_lines.gpkg": edges.line == "Lomé – Cinkassé Railway",
             "kinsasha_rail.gpkg": edges.line == "Kinshasa - Ilebo Railway",
             "tanzania_sgr_lines.gpkg": (
                 (edges.country == "Tanzania")
                 & (edges.gauge.astype(str) == "1435")
-                & (edges.line != "Isaka - Kigali - Gitega Standard Gauge Railway")
+                & (edges.line != ISAKA)
             ),
+            # The staged Dar_es.gpkg and eastafrica_rail.gpkg are different
+            # editions from the geometry that built v3; recover the v3 lines.
+            "isaka_kigali_gitega_lines.gpkg": edges.line == ISAKA,
+            "eastafrica_lines.gpkg": edges.line == EAST_AFRICA,
         }
+        selections = {name: selection & project for name, selection in selections.items()}
         source_digest = digest(source)
         for name, selection in selections.items():
             target = ROOT / "rail_projects" / name
@@ -51,7 +80,7 @@ def main():
             lines = lines[
                 ["country", "line", "status", "mode", "gauge", "comment", "geometry"]
             ]
-            if not target.exists():
+            if not target.exists() or not same_recovery(target, lines):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
                     temporary = Path(tmp) / name
