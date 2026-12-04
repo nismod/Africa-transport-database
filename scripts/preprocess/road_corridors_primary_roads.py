@@ -1,165 +1,182 @@
+import json
+from pathlib import Path
+
 import click
 import geopandas as gpd
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
+from pyproj import Geod
 from tqdm import tqdm
 
-from aftdb.utils import components, create_igraph_from_dataframe
+from aftdb.corridors import (
+    concat,
+    country_of,
+    exclude_rows,
+    route_legs,
+    routing_cost,
+    snap_waypoints,
+)
+from aftdb.utils import components
 
 tqdm.pandas()
+GEOD = Geod(ellps="WGS84")
 
 
 @click.command()
 @click.option("--road-edges", required=True, type=click.Path(exists=True))
 @click.option("--road-nodes", required=True, type=click.Path(exists=True))
 @click.option("--corridors", required=True, type=click.Path(exists=True))
+@click.option("--country-cache", required=True, type=click.Path(exists=True))
+@click.option("--boundaries", required=True, type=click.Path(exists=True))
+@click.option("--authored-edits", required=True, type=click.Path(exists=True))
 @click.option("--output-nodes", required=True, type=click.Path())
 @click.option("--output-edges", required=True, type=click.Path())
-def main(road_edges, road_nodes, corridors, output_nodes, output_edges):
-    """Route the named road corridors over the primary road network"""
-    epsg_meters = 3395  # To convert geometries to measure distances in meters
+@click.option("--output-legs", required=True, type=click.Path())
+def main(
+    road_edges,
+    road_nodes,
+    corridors,
+    country_cache,
+    boundaries,
+    authored_edits,
+    output_nodes,
+    output_edges,
+    output_legs,
+):
+    """Route the named road corridors and merge the routes into the road network
 
-    # Read the road edges data for Africa
-
+    Each waypoint pair is routed on the selected network plus the full OSM
+    topology (all classes) of the countries at its two ends, with lower road
+    classes penalised (aftdb.corridors.CLASS_PENALTY). Edges a route uses that
+    are not yet in the selected network are added to it.
+    """
     road_id_column = "id"
     node_id_column = "id"
+    cache = Path(country_cache)
 
-    # """
-    # Assuming that the starting point is the road network with the main highways
-    # Because main corridors should be along main highways
-    # """
-
-    road_edges_df = gpd.read_parquet(road_edges)
-    road_nodes_df = gpd.read_parquet(road_nodes)
-
-    road_edges_df = road_edges_df.to_crs(epsg=epsg_meters)
-    road_nodes_df = road_nodes_df.to_crs(epsg=epsg_meters)
-
-    # """
-    # Read the file with the start and end points of the corridor
-    # Example data: (can include more column names with values, but these are the minimum)
-    # start_location | end_location | corridor_name | start_latitude | start_longitude | end_latitude | end_longitude
-    # """
-
-    start_latitude_column = "start_latitude"
-    start_longitude_column = "start_longitude"
-    end_latitude_column = "end_latitude"
-    end_longitude_column = "end_longitude"
-    start_location_column = "start_location"
-    end_location_column = "end_location"
-    corridor_name_column = "corridor_name"
-
-    corridor_df = pd.read_excel(corridors)
-    corridor_df2 = corridor_df.copy()
-    columns = [
-        (
-            "source",
-            start_location_column,
-            start_longitude_column,
-            start_latitude_column,
-            corridor_name_column,
-        )
-    ]
-
-    columns2 = [
-        (
-            "target",
-            end_location_column,
-            end_longitude_column,
-            end_latitude_column,
-            corridor_name_column,
-        )
-    ]
-
-    for idx, (st, l_id, lon, lat, c1) in enumerate(columns):
-        corridor_df["geometry"] = gpd.points_from_xy(corridor_df[lon], corridor_df[lat])
-
-        corridor_df = gpd.GeoDataFrame(
-            corridor_df, geometry="geometry", crs="EPSG:4326"
-        )
-        corridor_df = corridor_df.to_crs(epsg=epsg_meters)
-
-        corridor_df = gpd.sjoin_nearest(
-            corridor_df[[l_id, c1, "geometry"]],
-            road_nodes_df[["id", "geometry"]],
-            how="left",
-        ).reset_index()
-
-        # A shared position can have distinct OSM nodes (for example a bridge).
-        # Keep one deterministic nearest node per original waypoint row before
-        # aligning the start and end tables.
-        corridor_df = (
-            corridor_df.sort_values(["index", "id"])
-            .drop_duplicates("index")
-            .sort_values("index")
-            .reset_index(drop=True)
-        )
-
-        corridor_df.rename(columns={"id": st}, inplace=True)
-
-        corridor_df.drop(["geometry", "index_right"], axis=1, inplace=True)
-
-    print(corridor_df)
-
-    for idx2, (st2, l_id2, lon2, lat2, c2) in enumerate(columns2):
-        corridor_df2["geometry"] = gpd.points_from_xy(
-            corridor_df2[lon2], corridor_df2[lat2]
-        )
-
-        corridor_df2 = gpd.GeoDataFrame(
-            corridor_df2, geometry="geometry", crs="EPSG:4326"
-        )
-        corridor_df2 = corridor_df2.to_crs(epsg=epsg_meters)
-
-        corridor_df2 = gpd.sjoin_nearest(
-            corridor_df2[[l_id2, c2, "geometry"]],
-            road_nodes_df[["id", "geometry"]],
-            how="left",
-        ).reset_index()
-
-        # A shared position can have distinct OSM nodes (for example a bridge).
-        # Keep one deterministic nearest node per original waypoint row before
-        # aligning the start and end tables.
-        corridor_df2 = (
-            corridor_df2.sort_values(["index", "id"])
-            .drop_duplicates("index")
-            .sort_values("index")
-            .reset_index(drop=True)
-        )
-
-        corridor_df2.rename(columns={"id": st2}, inplace=True)
-
-        corridor_df2.drop(["geometry", "index_right"], axis=1, inplace=True)
-
-    print(corridor_df2)
-
-    corridor_df = corridor_df.join(corridor_df2, lsuffix="_start", rsuffix="_end")
-    print("corridor_df")
-    print(corridor_df)
-
-    corridor_df.drop(
-        ["index_start", "index_end", "corridor_name_start"], axis=1, inplace=True
+    road_edges_df = gpd.read_parquet(road_edges).drop(
+        columns=["component", "border_road"], errors="ignore"
     )
-    corridor_df.rename(columns={"corridor_name_end": "corridor_name"}, inplace=True)
-
-    graph = create_igraph_from_dataframe(
-        road_edges_df[["from_id", "to_id", road_id_column, "length_m"]]
+    road_nodes_df = gpd.read_parquet(road_nodes).drop(
+        columns=["component"], errors="ignore"
     )
+    selected_ids = set(road_edges_df[road_id_column])
+
+    with open(authored_edits, encoding="utf8") as fh:
+        authored = json.load(fh)
+    corridor_df = exclude_rows(
+        pd.read_excel(corridors),
+        authored.get("road_corridor_exclusions", []),
+        Path(corridors).name,
+    )
+    countries = gpd.read_file(boundaries)
+    ends = {}
+    for end in ("start", "end"):
+        points = gpd.GeoDataFrame(
+            geometry=gpd.points_from_xy(
+                corridor_df[f"{end}_longitude"], corridor_df[f"{end}_latitude"]
+            ),
+            crs=4326,
+            index=corridor_df.index,
+        )
+        ends[end] = points
+        corridor_df[f"{end}_iso3"] = country_of(points, countries)
+    # One routing graph: the selected network plus the full topology (all
+    # classes) of every country a corridor waypoint lies in.
+    leg_countries = sorted(
+        {c for c in set(corridor_df.start_iso3) | set(corridor_df.end_iso3)
+         if (cache / c).exists()}
+    )
+    columns = ["id", "from_id", "to_id", "tag_highway", "length_m"]
+    full = pd.concat(
+        [
+            pq.read_table(cache / c / "edges.parquet", columns=columns).to_pandas()
+            for c in leg_countries
+        ]
+        + [pd.DataFrame(road_edges_df[columns])],
+        ignore_index=True,
+    ).drop_duplicates("id")
+    full["cost"] = routing_cost(full)
+    print(f"Routing graph: {len(full):,} edges over {len(leg_countries)} countries")
+
+    # Snap each waypoint to the nearest node with an incident routing edge in
+    # its own country (or in the selected network).
+    connected = pd.Index(pd.unique(np.concatenate([full.from_id, full.to_id])))
+    nodes_by_country = {}
+    for c in leg_countries:
+        nodes = gpd.read_parquet(cache / c / "nodes.parquet", columns=["id", "geometry"])
+        nodes_by_country[c] = nodes[nodes.id.isin(connected)]
+    snapped = {}
+    for end in ("start", "end"):
+        ids = pd.Series(index=corridor_df.index, dtype=object)
+        for c, rows in corridor_df.groupby(f"{end}_iso3"):
+            candidates = nodes_by_country.get(c, road_nodes_df[["id", "geometry"]])
+            ids.loc[rows.index] = snap_waypoints(ends[end].loc[rows.index], candidates)
+        snapped[end] = ids
+    # Search no further than four times the straight-line distance (plus 20 km
+    # for short legs), in penalised metres.
+    _, _, straight = GEOD.inv(
+        ends["start"].geometry.x.values,
+        ends["start"].geometry.y.values,
+        ends["end"].geometry.x.values,
+        ends["end"].geometry.y.values,
+    )
+    limits = 4 * straight + 20_000
+    paths = route_legs(full, list(zip(snapped["start"], snapped["end"])), limits)
+    lengths = full.set_index("id").length_m
 
     roads_with_corridors = []
-    corridor_name_column = "corridor_name"
+    new_ids = set()
+    legs = []
+    for (index, row), source, target, path in zip(
+        corridor_df.iterrows(), snapped["start"], snapped["end"], paths
+    ):
+        roads_with_corridors += [(edge, row.corridor_name) for edge in path]
+        new = [edge for edge in path if edge not in selected_ids]
+        new_ids.update(new)
+        legs.append(
+            {
+                "workbook_row": index + 2,
+                "corridor_name": row.corridor_name,
+                "start_location": row.start_location,
+                "end_location": row.end_location,
+                "start_iso3": row.start_iso3,
+                "end_iso3": row.end_iso3,
+                "source_id": source,
+                "target_id": target,
+                "routed": bool(path),
+                "route_km": round(lengths.loc[path].sum() / 1000, 2),
+                "added_km": round(lengths.loc[new].sum() / 1000, 2),
+            }
+        )
+    del full
 
-    for row in corridor_df.itertuples():
-        path = graph.get_shortest_paths(
-            row.source, row.target, weights="length_m", output="epath"
-        )[0]
-
-        connected_roads = []
-        if path:
-            for n in path:
-                connected_roads.append(graph.es[n]["id"])
-        corridor_names = [getattr(row, corridor_name_column)] * len(connected_roads)
-        roads_with_corridors += list(zip(connected_roads, corridor_names))
+    legs = pd.DataFrame(legs)
+    legs.to_csv(output_legs, index=False)
+    print(
+        f"{legs.routed.sum()}/{len(legs)} legs routed; "
+        f"{len(new_ids):,} edges ({legs.added_km.sum():,.0f} km, counted per leg) added"
+    )
+    if new_ids:
+        additions = concat(
+            [
+                gpd.read_parquet(
+                    cache / c / "edges.parquet", filters=[("id", "in", list(new_ids))]
+                )
+                for c in leg_countries
+            ]
+        ).drop_duplicates(road_id_column)
+        endpoints = set(additions.from_id) | set(additions.to_id)
+        added_nodes = [
+            nodes[nodes.id.isin(endpoints)] for nodes in nodes_by_country.values()
+        ]
+        road_edges_df = concat(
+            [road_edges_df, additions[[c for c in road_edges_df.columns if c in additions]]]
+        )
+        road_nodes_df = concat([road_nodes_df] + added_nodes).drop_duplicates(
+            node_id_column
+        )
 
     roads_with_corridors = pd.DataFrame(
         roads_with_corridors, columns=["id", "corridor_name"]
@@ -174,7 +191,7 @@ def main(road_edges, road_nodes, corridors, output_nodes, output_edges):
     # Example: ['a','b','c'] becomes 'a/b/c'
     roads_with_corridors["corridor_name"] = roads_with_corridors[
         "corridor_name"
-    ].progress_apply(lambda a: "/".join(list(set(a))))
+    ].progress_apply(lambda a: "/".join(sorted(set(a))))
 
     road_edges_df = pd.merge(road_edges_df, roads_with_corridors, how="left", on=["id"])
 
@@ -183,7 +200,6 @@ def main(road_edges, road_nodes, corridors, output_nodes, output_edges):
     )
     nearest_nodes = road_nodes_df[road_nodes_df[node_id_column].isin(connected_nodes)]
     nearest_nodes.rename(columns={node_id_column: "id"}, inplace=True)
-    nearest_nodes = nearest_nodes.to_crs(epsg=4326)
 
     """Find the network components
     """
@@ -207,6 +223,7 @@ def main(road_edges, road_nodes, corridors, output_nodes, output_edges):
             "length_m",
             "asset_type",
             "corridor_name",
+            "access_for",
             "geometry",
         ]
     ]
@@ -218,8 +235,7 @@ def main(road_edges, road_nodes, corridors, output_nodes, output_edges):
         nearest_nodes, geometry="geometry", crs="EPSG:4326"
     )
 
-    edges = gpd.GeoDataFrame(edges, geometry="geometry", crs="EPSG:3395")
-    edges = edges.to_crs(epsg=4326)
+    edges = gpd.GeoDataFrame(edges, geometry="geometry", crs="EPSG:4326")
 
     nearest_nodes.to_parquet(output_nodes)
     edges.to_parquet(output_edges)

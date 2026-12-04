@@ -190,5 +190,23 @@
    "reason": "The IWW port workbook labels 'Landing point' (32.6618 E, 0.1255 N) Tanzania/TZA, but it lies in Uganda; v3 published UGA (review 02, finding I2)."
   }
  ],
- "patches_help": "Guarded field edits in the legacy_edits.json format, applied after it by apply_manual_edits.py: id + normalized geometry (1e-6 deg) must match, and the current value must equal expected (or already equal value)."
+ "patches_help": "Guarded field edits in the legacy_edits.json format, applied after it by apply_manual_edits.py: id + normalized geometry (1e-6 deg) must match, and the current value must equal expected (or already equal value).",
+ "road_corridor_exclusions": [
+  {
+   "workbook": "road_corridors.xlsx",
+   "row": 204,
+   "corridor_name": "Madagascar – Port Beira Corridor",
+   "start_location": "Manantenina",
+   "end_location": "Manambondro",
+   "reason": "Spans three RN12a ferry crossings and duplicates the mp-chain legs, which stop at the ferry terminals; unroutable on a road-only graph (roads review 03, A3)."
+  },
+  {
+   "workbook": "road_corridors.xlsx",
+   "row": 208,
+   "corridor_name": "Madagascar – Port Beira Corridor",
+   "start_location": "Manambondro",
+   "end_location": "Farafangana",
+   "reason": "Crosses the Masihanaka ferry and duplicates the mp-chain legs (roads review 03, A3)."
+  }
+ ]
 }

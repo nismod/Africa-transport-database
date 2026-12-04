@@ -193,6 +193,7 @@ rule check_road_corridors:
             )
         ],
         final=f"{DATA}/infrastructure/africa_roads_nodes_FINAL.geoparquet",
+        authored_edits="manual_edits/authored_edits.json",
     output:
         summary=f"{RESULTS}/road-corridor-connectivity.json",
         legs=f"{RESULTS}/road-corridor-legs.csv",
@@ -205,5 +206,6 @@ rule check_road_corridors:
             --waypoints-dir "{params.waypoints}" \
             --infrastructure "{params.infrastructure}" \
             --output-json "{output.summary}" \
-            --output-legs "{output.legs}"
+            --output-legs "{output.legs}" \
+            --authored-edits "{input.authored_edits}"
         """

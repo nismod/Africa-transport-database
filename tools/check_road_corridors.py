@@ -20,6 +20,8 @@ import pandas as pd
 import pyarrow.parquet as pq
 from pyproj import Geod
 
+from aftdb.corridors import exclude_rows
+
 GEOD = Geod(ellps="WGS84")
 CORRIDORS = ("primary", "Lobito", "MDG", "NS", "TA", "TSH")
 
@@ -66,10 +68,22 @@ def classify(row, max_snap_m):
 @click.option("--max-snap-m", default=2000.0, show_default=True)
 @click.option("--output-json", default="results/road-corridor-connectivity.json")
 @click.option("--output-legs", default="results/road-corridor-legs.csv")
+@click.option("--authored-edits", default="manual_edits/authored_edits.json")
 @click.option("--strict", is_flag=True, help="Exit 1 if a primary leg fails.")
-def main(waypoints_dir, infrastructure, max_snap_m, output_json, output_legs, strict):
+def main(
+    waypoints_dir,
+    infrastructure,
+    max_snap_m,
+    output_json,
+    output_legs,
+    authored_edits,
+    strict,
+):
     root = Path(waypoints_dir)
     infrastructure = Path(infrastructure)
+    exclusions = json.loads(Path(authored_edits).read_text()).get(
+        "road_corridor_exclusions", []
+    )
     reports = {}
     legs = []
     for name in CORRIDORS:
@@ -81,7 +95,7 @@ def main(waypoints_dir, infrastructure, max_snap_m, output_json, output_legs, st
         workbook = (
             "road_corridors.xlsx" if name == "primary" else f"{name}_corridor.xlsx"
         )
-        waypoints = pd.read_excel(root / workbook)
+        waypoints = exclude_rows(pd.read_excel(root / workbook), exclusions, workbook)
         ends = {}
         for endpoint in ("start", "end"):
             points = gpd.GeoDataFrame(
@@ -91,7 +105,7 @@ def main(waypoints_dir, infrastructure, max_snap_m, output_json, output_legs, st
                 ),
                 crs=4326,
             )
-            ends[endpoint] = snap(points, nodes)
+            ends[endpoint] = snap(points, nodes).set_index(waypoints.index)
         source, target = ends["start"], ends["end"]
         frame = pd.DataFrame(
             {

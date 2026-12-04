@@ -178,7 +178,10 @@ def main(
     road_id_column = "id"
     node_id_column = "road_id"
     road_type_column = "tag_highway"
-    main_road_types = ["trunk", "motorway", "primary", "secondary"]
+    # Tertiary roads (incl. tertiary_link, folded into tertiary by
+    # osm_road_network.py) are part of the published network. Lower classes
+    # only enter through the POI access paths below.
+    main_road_types = ["trunk", "motorway", "primary", "secondary", "tertiary"]
     main_roads = pq.read_table(
         road_edges,
         columns=[road_id_column],
