@@ -300,6 +300,7 @@ rule apply_curated_network_edits:
     input:
         script=f"{PREPROCESS}/apply_manual_edits.py",
         edits=f"{PREPARATION}/manual_edits/legacy_edits.json",
+        authored_edits="manual_edits/authored_edits.json",
         network=f"{DATA}/infrastructure/africa_{{mode}}_network_uncurated.gpkg",
     output:
         network=f"{DATA}/infrastructure/africa_{{mode}}_network.gpkg",
@@ -311,6 +312,7 @@ rule apply_curated_network_edits:
     shell:
         """
         python {input.script:q} --network {input.network:q} --edits {input.edits:q} \
+            --edits {input.authored_edits:q} \
             --mode {wildcards.mode:q} --output-network {output.network:q} --report {output.report:q}
         """
 

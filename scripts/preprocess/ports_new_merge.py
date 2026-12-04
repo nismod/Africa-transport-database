@@ -106,6 +106,15 @@ def match_ports(df1, df2, df1_id_column, df2_id_column, cutoff_distance):
     ]
 
 
+ID_PREFIX = r"^(port|maritime)(?=\d)"
+OIL_TERMINAL = "oil terminal"
+
+
+def underscore_ids(series):
+    """``port12`` -> ``port_12``; IDs that already have the underscore are kept."""
+    return series.str.replace(ID_PREFIX, r"\1_", regex=True)
+
+
 def get_continent(x):
     if x == "AF":
         return "Africa"
@@ -176,6 +185,13 @@ def main(
     # Standardize merged_gdf
     merged_gdf = merged_gdf.rename(columns={"port_name": "name", "ISO3": "iso3"})
     merged_gdf["infra"] = "port"
+    # PortWatch floating storage and offloading units (``fso*``) are offshore
+    # oil-loading buoys, not freight ports. Keep them as maritime-only nodes:
+    # they are not merged with nearby ports, do not get land transfers
+    # (multi_modal_edges_creation links infra == "port" only) and are not part
+    # of the port-to-port route selection.
+    oil_terminals = merged_gdf["portid"].astype(str).str.startswith("fso")
+    merged_gdf.loc[oil_terminals, "infra"] = OIL_TERMINAL
     merged_gdf.drop(columns=["country_csv", "ISO3_csv"], inplace=True, errors="ignore")
 
     # Ensure both GeoDataFrames are in the same CRS
@@ -184,10 +200,23 @@ def main(
     port_df = df[df["infra"] == "port"]
 
     # Perform spatial join: 'left' to keep all rows from df
-    left_join = gpd.sjoin_nearest(merged_gdf, port_df, how="left", max_distance=3000)
+    terminal_rows = merged_gdf["infra"] == OIL_TERMINAL
+    left_join = pd.concat(
+        [
+            gpd.sjoin_nearest(
+                merged_gdf[~terminal_rows], port_df, how="left", max_distance=3000
+            ),
+            # Same columns, but never matched to a port.
+            gpd.sjoin_nearest(
+                merged_gdf[terminal_rows], port_df, how="left", max_distance=1e-9
+            ),
+        ]
+    )
 
     # Perform spatial join: 'right' to keep all rows from merged_gdf
-    right_join = gpd.sjoin_nearest(port_df, merged_gdf, how="left", max_distance=3000)
+    right_join = gpd.sjoin_nearest(
+        port_df, merged_gdf[~terminal_rows], how="left", max_distance=3000
+    )
 
     # Now union the two (include only unmatched rows from the right join)
     # Filter rows in right_join where df index is missing => unmatched
@@ -248,9 +277,10 @@ def main(
 
     """Remove the edges which contain nodes not found in the node list
     """
-    nodes = nodes_merged[
-        (nodes_merged["infra"] == "port") & (nodes_merged["continent"] == "Africa")
-    ]["id"].values.tolist()
+    connected = nodes_merged["infra"].isin(["port", OIL_TERMINAL])
+    nodes = nodes_merged[connected & (nodes_merged["continent"] == "Africa")][
+        "id"
+    ].values.tolist()
     print(len(nodes))
     new_nodes = nodes
     print(df_edges)
@@ -259,14 +289,14 @@ def main(
     ]
     print(df_edges)
 
-    df_origins = nodes_merged[nodes_merged["infra"] == "port"][
-        nodes_merged["id"].isin(new_nodes)
-    ][["id", "infra", "geometry"]]
+    df_origins = nodes_merged[connected & nodes_merged["id"].isin(new_nodes)][
+        ["id", "infra", "geometry"]
+    ]
     print(df_origins)
     df_origins.rename(columns={"id": "from_id"}, inplace=True)
     left_join = gpd.sjoin_nearest(
         df_origins,
-        nodes_merged[nodes_merged["infra"] != "port"][["id", "infra", "geometry"]],
+        nodes_merged[~connected][["id", "infra", "geometry"]],
         how="left",
     )
     left_join.drop("index_right", axis=1, inplace=True)
@@ -281,7 +311,7 @@ def main(
 
     left_join = pd.merge(
         left_join,
-        nodes_merged[nodes_merged["infra"] != "port"][["id", "geometry"]],
+        nodes_merged[~connected][["id", "geometry"]],
         on="id",
         how="left",
     )
@@ -304,11 +334,8 @@ def main(
     df_edges = pd.concat([df_edges, left_join, right_join], axis=0, ignore_index=True)
     df_edges.drop("id", axis=1, inplace=True)
 
-    df_edges["from_id"] = df_edges["from_id"].str.replace("maritime", "maritime_")
-    df_edges["from_id"] = df_edges["from_id"].str.replace("port", "port_")
-
-    df_edges["to_id"] = df_edges["to_id"].str.replace("maritime", "maritime_")
-    df_edges["to_id"] = df_edges["to_id"].str.replace("port", "port_")
+    for column in ("from_id", "to_id"):
+        df_edges[column] = underscore_ids(df_edges[column])
 
     port_edges = gpd.GeoDataFrame(df_edges, geometry="geometry", crs="EPSG:4326")
 
@@ -329,8 +356,7 @@ def main(
         driver="GPKG",
     )
 
-    nodes_merged["id"] = nodes_merged["id"].str.replace("maritime", "maritime_")
-    nodes_merged["id"] = nodes_merged["id"].str.replace("port", "port_")
+    nodes_merged["id"] = underscore_ids(nodes_merged["id"])
     nodes_merged.to_file(
         output_global_network,
         layer="nodes",
@@ -364,7 +390,13 @@ def main(
 
     all_edges = list({item for sublist in all_edges for item in sublist})
     all_edges = list(set(all_edges))
-    africa_edges = port_edges[port_edges["id"].isin(all_edges)][["from_id", "to_id"]]
+    terminals = africa_ports[africa_ports["infra"] == OIL_TERMINAL]["id"]
+    terminal_links = port_edges["from_id"].isin(terminals) | port_edges[
+        "to_id"
+    ].isin(terminals)
+    africa_edges = port_edges[port_edges["id"].isin(all_edges) | terminal_links][
+        ["from_id", "to_id"]
+    ]
     dup_df = africa_edges.copy()
     dup_df[["from_id", "to_id"]] = dup_df[["to_id", "from_id"]]
     africa_edges = pd.concat([africa_edges, dup_df], axis=0, ignore_index=True)

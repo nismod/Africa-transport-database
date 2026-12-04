@@ -25,7 +25,7 @@ def apply_patches(frame, patches):
         if geometry != patch["geometry_wkb_hex"]:
             raise ValueError(f"Manual edit geometry conflict: {patch['id']}")
         field = patch["field"]
-        if field not in {"name", "facility", "comment", "status", "infra"}:
+        if field not in {"name", "facility", "comment", "status", "infra", "country", "iso3"}:
             raise ValueError(f"Unsupported manual edit field: {field}")
         actual = result.at[index, field]
         actual = None if pd.isna(actual) else actual
@@ -39,13 +39,23 @@ def apply_patches(frame, patches):
 
 @click.command()
 @click.option("--network", required=True, type=click.Path(exists=True))
-@click.option("--edits", required=True, type=click.Path(exists=True))
+@click.option(
+    "--edits",
+    required=True,
+    multiple=True,
+    type=click.Path(exists=True),
+    help="Edit recipes, applied in order (legacy v3 recipe, then authored edits).",
+)
 @click.option("--mode", required=True, type=click.Choice(["railways", "iww"]))
 @click.option("--output-network", required=True, type=click.Path())
 @click.option("--report", required=True, type=click.Path())
 def main(network, edits, mode, output_network, report):
-    recipe = json.loads(Path(edits).read_text())
-    patches = [p for p in recipe["patches"] if p["mode"] == mode]
+    patches = [
+        patch
+        for path in edits
+        for patch in json.loads(Path(path).read_text()).get("patches", [])
+        if patch["mode"] == mode
+    ]
     frames = {}
     for layer in ("nodes", "edges"):
         frame = gpd.read_file(network, layer=layer)

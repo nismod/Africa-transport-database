@@ -175,3 +175,35 @@ rule plot_multi_modal_proximity:
             --multimodal "{input.multimodal}" \
             --output-figure "{output.figure}"
         """
+
+
+rule check_road_corridors:
+    """Check every corridor waypoint pair: near snaps, distinct nodes, one component."""
+    input:
+        script="tools/check_road_corridors.py",
+        nodes=[
+            f"{DATA}/infrastructure/africa_roads_nodes_{suffix}.geoparquet"
+            for suffix in (
+                "withcorridors",
+                "PROVA_Lobito_corridor",
+                "PROVA_MDG_corridor",
+                "PROVA_NS_corridor",
+                "PROVA_TA_corridor",
+                "PROVA_TSH_corridor",
+            )
+        ],
+        final=f"{DATA}/infrastructure/africa_roads_nodes_FINAL.geoparquet",
+    output:
+        summary=f"{RESULTS}/road-corridor-connectivity.json",
+        legs=f"{RESULTS}/road-corridor-legs.csv",
+    params:
+        waypoints=f"{PREPARATION}/corridors",
+        infrastructure=f"{DATA}/infrastructure",
+    shell:
+        """
+        python "{input.script}" \
+            --waypoints-dir "{params.waypoints}" \
+            --infrastructure "{params.infrastructure}" \
+            --output-json "{output.summary}" \
+            --output-legs "{output.legs}"
+        """

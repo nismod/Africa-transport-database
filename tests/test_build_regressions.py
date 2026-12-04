@@ -90,10 +90,17 @@ class RailRegressionTests(unittest.TestCase):
 class MaritimeRegressionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        path = DATA / "infrastructure/africa_maritime_network.gpkg"
+        path = DATA / "infrastructure/africa_maritime_network_PROVA_NEW1.gpkg"
         require(path)
         cls.edges = edges(path)
         cls.nodes = gpd.read_file(path, layer="nodes", ignore_geometry=True)
+
+    def test_oil_terminals_are_maritime_only(self):
+        terminals = set(self.nodes.id[self.nodes.infra == "oil terminal"])
+        self.assertTrue(terminals)
+        links = self.edges[self.edges.from_id.isin(terminals)]
+        self.assertEqual(set(links.to_infra), {"maritime"})
+        self.assertIn("Cap Lopez", set(self.nodes.name))
 
     def test_no_double_underscore_ids(self):
         for frame, columns in ((self.edges, ("from_id", "to_id")), (self.nodes, ("id",))):

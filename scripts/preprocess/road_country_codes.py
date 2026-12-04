@@ -7,7 +7,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
-CORRECTIONS = {"SDS": "SSD", "SAH": "ESH", "SOL": "SOM"}
+CORRECTIONS = {"SDS": "SSD", "SAH": "ESH", "SOL": "SOM", "PSX": "PSE"}
 
 
 def convert(source, destination, columns):

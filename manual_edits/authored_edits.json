@@ -167,5 +167,28 @@
   }
  ],
  "rail_connectors": [],
- "rail_connectors_help": "Add {\"from\": [lon, lat], \"to\": [lon, lat], \"line\": \"...\", \"reason\": \"...\"} entries to author a connector for a gap listed in results/rail-connectivity-gaps.csv. Each end must lie within 1 m of an existing rail node or edge."
+ "rail_connectors_help": "Add {\"from\": [lon, lat], \"to\": [lon, lat], \"line\": \"...\", \"reason\": \"...\"} entries to author a connector for a gap listed in results/rail-connectivity-gaps.csv. Each end must lie within 1 m of an existing rail node or edge.",
+ "patches": [
+  {
+   "mode": "iww",
+   "layer": "nodes",
+   "id": "iwwn_76",
+   "geometry_wkb_hex": "01010000002C67EF8CB6544040A01B9AB2D30FC03F",
+   "field": "country",
+   "expected": "Tanzania",
+   "value": "Uganda",
+   "reason": "The IWW port workbook labels 'Landing point' (32.6618 E, 0.1255 N) Tanzania/TZA, but it lies in Uganda; v3 published UGA (review 02, finding I2)."
+  },
+  {
+   "mode": "iww",
+   "layer": "nodes",
+   "id": "iwwn_76",
+   "geometry_wkb_hex": "01010000002C67EF8CB6544040A01B9AB2D30FC03F",
+   "field": "iso3",
+   "expected": "TZA",
+   "value": "UGA",
+   "reason": "The IWW port workbook labels 'Landing point' (32.6618 E, 0.1255 N) Tanzania/TZA, but it lies in Uganda; v3 published UGA (review 02, finding I2)."
+  }
+ ],
+ "patches_help": "Guarded field edits in the legacy_edits.json format, applied after it by apply_manual_edits.py: id + normalized geometry (1e-6 deg) must match, and the current value must equal expected (or already equal value)."
 }
