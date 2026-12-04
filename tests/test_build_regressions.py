@@ -11,6 +11,8 @@ import geopandas as gpd
 import networkx as nx
 import pandas as pd
 
+from aftdb.utils import geodesic_lengths
+
 DATA = Path("data")
 RESULTS = Path("results")
 V3 = DATA / "zenodo/v3"
@@ -83,8 +85,16 @@ class RailRegressionTests(unittest.TestCase):
             self.assertEqual(set(self.rail.loc[self.rail.line == line, "status"]), status)
 
     def test_total_length_close_to_v3(self):
-        change = self.rail.length_m.sum() / self.v3.length_m.sum() - 1
+        # v3 lengths are World Mercator; compare with v3 geometry measured
+        # geodesically, as length_m now is.
+        v3 = gpd.read_file(V3 / "africa_railways_network.gpkg", layer="edges")
+        change = self.rail.length_m.sum() / geodesic_lengths(v3.geometry).sum() - 1
         self.assertLess(abs(change), 0.01, f"{change:+.2%}")
+
+    def test_lengths_are_geodesic(self):
+        rail = gpd.read_file(RAIL, layer="edges").sample(500, random_state=0)
+        difference = (rail.length_m - geodesic_lengths(rail.geometry)).abs()
+        self.assertLess(difference.max(), 1.0)
 
 
 class MaritimeRegressionTests(unittest.TestCase):
@@ -107,6 +117,43 @@ class MaritimeRegressionTests(unittest.TestCase):
             for column in columns:
                 bad = frame[column].astype(str).str.contains("__")
                 self.assertFalse(bad.any(), frame.loc[bad, column].head().tolist())
+
+
+PACKAGE = DATA / "zenodo/next"
+
+
+class PackageRegressionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        require(PACKAGE / "africa_roads_network.gpkg", PACKAGE / "africa_multimodal.gpkg")
+
+    def test_tertiary_roads_and_access_paths(self):
+        roads = edges(PACKAGE / "africa_roads_network.gpkg",
+                      columns=["tag_highway", "access_for", "replacement_median_usd"])
+        self.assertIn("tertiary", set(roads.tag_highway))
+        self.assertTrue(roads.access_for.notna().any())
+        self.assertFalse(roads.replacement_median_usd.isna().any())
+
+    def test_airports_are_anchored_and_linked_to_roads(self):
+        airports = gpd.read_file(PACKAGE / "africa_airport_network.gpkg", layer="nodes",
+                                 ignore_geometry=True)
+        self.assertGreater((airports.anchor_source == "terminal").mean(), 0.3)
+        links = edges(PACKAGE / "africa_multimodal.gpkg")
+        linked = set(links.from_id) | set(links.to_id)
+        share = airports.id.isin(linked).mean()
+        self.assertGreater(share, 0.95, f"{share:.1%} of airports linked")
+
+    def test_islands_are_in_scope(self):
+        nodes = gpd.read_file(PACKAGE / "africa_roads_network.gpkg", layer="nodes",
+                              ignore_geometry=True, columns=["iso3"])
+        self.assertTrue({"REU", "MYT", "SHN", "ESP", "PRT"} <= set(nodes.iso3))
+
+    def test_cost_tables(self):
+        corridors = pd.read_csv(PACKAGE / "africa_corridors_costs.csv")
+        rails = pd.read_csv(PACKAGE / "africa_rails_costs.csv")
+        self.assertTrue((corridors.upgrade_median_usd <= corridors.replacement_median_usd).all())
+        self.assertTrue((rails.investment_median_usd <= rails.replacement_median_usd).all())
+        self.assertEqual(set(rails.price_year), {2025})
 
 
 if __name__ == "__main__":
