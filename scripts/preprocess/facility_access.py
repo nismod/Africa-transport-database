@@ -242,7 +242,8 @@ def main(
     links["from_iso3"] = links.from_id.map(iso)
 
     # Add access paths to the published road network.
-    new = {e for e in path_edges if e not in set(selected_edges.id)}
+    selected_ids = set(selected_edges.id)
+    new = {e for e in path_edges if e not in selected_ids}
     additions = []
     added_nodes = []
     if new:
@@ -277,7 +278,7 @@ def main(
             crs=selected_nodes.crs,
         )
     road_edges_out["access_for"] = road_edges_out.id.map(
-        lambda e: "/".join(sorted(path_edges[e])) if e in path_edges else None
+        pd.Series({e: "/".join(sorted(f)) for e, f in path_edges.items()}, dtype=object)
     )
     road_iso = selected_nodes.set_index("id").iso_a3
     links["to_iso3"] = links.to_id.map(road_iso)
