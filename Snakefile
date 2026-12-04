@@ -81,7 +81,7 @@ PACKAGE_INPUTS = {
     "africa_airport_ourairport.gpkg": f"{DATA}/infrastructure/africa_airport_ourairport.gpkg",
     "africa_corridors_costs.csv": f"{DATA}/infrastructure/africa_corridors_costs.csv",
     "africa_rails_costs.csv": f"{DATA}/infrastructure/africa_rails_costs.csv",
-    "METADATA.xlsx": config.get("package_metadata", f"{DATA}/zenodo/v3/METADATA.xlsx"),
+    "METADATA.xlsx": config.get("package_metadata", f"{DATA}/metadata/METADATA.xlsx"),
 }
 
 

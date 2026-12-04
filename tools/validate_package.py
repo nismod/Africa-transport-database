@@ -36,6 +36,49 @@ def columns(connection, layer):
     }
 
 
+IGNORED_COLUMNS = {"fid", "geom", "geometry"}
+_COST = [f"{k}_{s}_usd" for k in ("replacement", "{x}", "maintenance") for s in ("min", "median", "max")]
+COST_TABLE_COLUMNS = {
+    "africa_corridors_costs.csv": ["corridor_name", "length_km", "price_year"]
+    + [c.format(x="upgrade") for c in _COST],
+    "africa_rails_costs.csv": ["line", "status", "length_km", "price_year"]
+    + [c.format(x="investment") for c in _COST],
+}
+
+
+def dictionary_names(path):
+    """Every text cell of the package METADATA.xlsx (column names among them)."""
+    import openpyxl
+
+    workbook = openpyxl.load_workbook(path, read_only=True)
+    return {
+        cell.strip()
+        for sheet in workbook
+        for row in sheet.iter_rows(values_only=True)
+        for cell in row
+        if isinstance(cell, str)
+    }
+
+
+def undocumented_columns(package):
+    """Shipped columns that METADATA.xlsx does not name, by file/layer."""
+    names = dictionary_names(package / "METADATA.xlsx")
+    missing = {}
+    for path in sorted(package.glob("*.gpkg")):
+        with database(path) as connection:
+            for (layer,) in connection.execute("SELECT table_name FROM gpkg_contents"):
+                absent = sorted(columns(connection, layer) - IGNORED_COLUMNS - names)
+                if absent:
+                    missing[f"{path.name}/{layer}"] = absent
+    for path in sorted(package.glob("*.csv")):
+        with path.open(newline="") as stream:
+            header = next(csv.reader(stream), [])
+        absent = sorted({c for c in header if c} - names)
+        if absent:
+            missing[path.name] = absent
+    return missing
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--package", type=Path, default=Path("data/zenodo/next"))
@@ -145,8 +188,10 @@ def main():
                     csv.DictReader(stream),
                     csv.DictReader(reference_stream),
                 )
+                # The cost tables were redefined after v3 (see METADATA "Costs").
+                expected = COST_TABLE_COLUMNS.get(name, baseline_reader.fieldnames or [])
                 record["missing_columns"] = sorted(
-                    set(baseline_reader.fieldnames or []) - set(reader.fieldnames or [])
+                    set(expected) - set(reader.fieldnames or [])
                 )
                 record["rows"] = sum(1 for _ in reader)
                 if record["missing_columns"] or record["rows"] == 0:
@@ -163,6 +208,11 @@ def main():
                 report["errors"].append(
                     f"Multimodal: {unresolved} edges reference absent mode nodes"
                 )
+    if (args.package / "METADATA.xlsx").exists():
+        undocumented = undocumented_columns(args.package)
+        report["undocumented_columns"] = undocumented
+        for where, names in undocumented.items():
+            report["errors"].append(f"{where}: columns missing from METADATA {names}")
     report["passed"] = not report["errors"]
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
