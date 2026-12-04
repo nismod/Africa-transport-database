@@ -685,11 +685,14 @@ rule costs_columns:
 
 
 rule road_processing:
-    """Infer paved status, surface material and asset type for road edges."""
+    """Infer paved status, surface material and asset type; price each road edge."""
     input:
         script=f"{PREPROCESS}/road_processing.py",
+        helper="src/aftdb/costs.py",
         edges=f"{DATA}/infrastructure/africa_roads_edges_cleaned.geoparquet",
         nodes=f"{DATA}/infrastructure/africa_roads_nodes_cleaned.geoparquet",
+        costs=f"{PREPARATION}/costs/Roads_Costs.xlsx",
+        parameters="cost_parameters.json",
     output:
         edges=f"{DATA}/infrastructure/africa_roads_edges_FINAL_last.geoparquet",
         network=f"{DATA}/infrastructure/africa_roads_network.gpkg",
@@ -700,6 +703,8 @@ rule road_processing:
         python "{input.script}" \
             --nodes "{input.nodes}" \
             --edges "{input.edges}" \
+            --costs "{input.costs}" \
+            --parameters "{input.parameters}" \
             --output-edges "{output.edges}" \
             --output-network "{output.network}"
         """

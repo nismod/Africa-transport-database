@@ -6,24 +6,9 @@ several corridors is counted once in each.
 
 import click
 import geopandas as gpd
-import numpy as np
 import pandas as pd
 
-from aftdb.costs import cost_columns, load_parameters, road_costs
-
-COST_CLASSES = ["trunk", "motorway", "primary", "secondary", "tertiary", "bridge"]
-
-
-def cost_groups(edges):
-    """Lane-km groups with a cost class (bridges and unlisted classes mapped)."""
-    edges = edges.copy()
-    edges["length_km"] = edges["length_m"] / 1000
-    edges["cost_tag"] = np.where(
-        edges["asset_type"] == "road_bridge", "bridge", edges["tag_highway"]
-    )
-    edges.loc[~edges.cost_tag.isin(COST_CLASSES), "cost_tag"] = "tertiary"
-    return edges
-
+from aftdb.costs import cost_columns, cost_groups, load_parameters, road_costs
 
 @click.command()
 @click.option("--road-network", required=True, type=click.Path(exists=True))

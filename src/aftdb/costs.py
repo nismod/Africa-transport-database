@@ -14,6 +14,18 @@ import numpy as np
 import pandas as pd
 
 STATS = ("min", "median", "max")
+COST_CLASSES = ["trunk", "motorway", "primary", "secondary", "tertiary", "bridge"]
+
+
+def cost_groups(edges):
+    """Add ``length_km`` and a cost class (bridges, unlisted classes as tertiary)."""
+    edges = edges.copy()
+    edges["length_km"] = edges["length_m"] / 1000
+    edges["cost_tag"] = np.where(
+        edges["asset_type"] == "road_bridge", "bridge", edges["tag_highway"]
+    )
+    edges.loc[~edges.cost_tag.isin(COST_CLASSES), "cost_tag"] = "tertiary"
+    return edges
 
 
 def load_parameters(path="cost_parameters.json"):
@@ -63,28 +75,25 @@ def road_costs(groups, sheets, parameters):
         O&M).
     """
     upgrade_sheet = sheets["Roads_Costs"]
-    construction = upgrade_sheet[upgrade_sheet.paved == False]  # noqa: E712
+    building = upgrade_sheet[upgrade_sheet.cost_type == "construction and upgrading"]
     annual, periodic = present_value_factors(parameters)
     result = groups.copy()
-    lane_km = result.length_km * result.lanes
+    lane_km = (result.length_km * result.lanes).to_numpy()
+    full = building[building.paved == False].set_index("tag_highway")  # noqa: E712
+    keyed = building.set_index(["tag_highway", "paved"])
+    keys = pd.MultiIndex.from_arrays([result.cost_tag, result.paved.astype(bool)])
     for stat in STATS:
-        replacement, upgrade = [], []
-        for tag, paved in zip(result.cost_tag, result.paved):
-            value, year = rate(construction, "construction and upgrading", stat, tag=tag)
-            replacement.append(value * escalator(parameters, year))
-            rows = upgrade_sheet[
-                (upgrade_sheet.tag_highway == tag) & (upgrade_sheet.paved == paved)
-            ]
-            value = float(rows.iloc[0][f"cost_{stat}"]) if len(rows) else np.nan
-            upgrade.append(value * escalator(parameters, int(rows.iloc[0].year)) if len(rows) else np.nan)
+        column = f"cost_{stat}"
+        replacement = full[column] * full.year.map(lambda y: escalator(parameters, y))
+        upgrade = keyed[column] * keyed.year.map(lambda y: escalator(parameters, y))
         om, om_year = rate(upgrade_sheet, "O&M", stat)
         reconstruction, re_year = rate(upgrade_sheet, "Reconstruction/Upgrade", stat)
         maintenance = (
             om * escalator(parameters, om_year) * annual
             + reconstruction * escalator(parameters, re_year) * periodic
         )
-        result[f"replacement_{stat}_usd"] = lane_km * np.array(replacement)
-        result[f"upgrade_{stat}_usd"] = lane_km * np.array(upgrade)
+        result[f"replacement_{stat}_usd"] = lane_km * result.cost_tag.map(replacement).to_numpy()
+        result[f"upgrade_{stat}_usd"] = lane_km * upgrade.reindex(keys).to_numpy()
         result[f"maintenance_{stat}_usd"] = lane_km * maintenance
     return result
 
