@@ -52,6 +52,7 @@ def main(nodes, edges, output_network, output_nodes, output_edges):
             "component",
             "border_road",
             "corridor_name",
+            "access_for",
             "length_m",
             "osm_way_id",
             "tag_highway",

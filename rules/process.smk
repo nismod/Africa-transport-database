@@ -15,19 +15,25 @@ build a layer live in ``validate.smk`` instead.
 # ---------------------------------------------------------------------------
 
 
-rule osm_extract_v2:
-    """Extract airport terminal footprints from the Africa OSM PBF extract.
-    """
+rule osm_transport_areas:
+    """Extract airport (aeroway) and port areas from the Africa OSM PBF extract."""
     input:
-        script=f"{PREPROCESS}/osm_extract_v2.py",
+        script=f"{PREPROCESS}/osm_transport_areas.py",
         pbf=OSM_AFRICA_PBF,
     output:
-        parquet=f"{INCOMING}/infrastructure/africa_osm_airports_terminals.parquet",
+        pbf=temp(f"{INCOMING}/osm/africa-transport-areas-{OSM_SNAPSHOT}.osm.pbf"),
+        areas=f"{DATA}/osm/africa_transport_areas.geoparquet",
+    params:
+        expression=" ".join([
+            "nwr/aeroway=aerodrome,terminal,apron,hangar,runway,stopway,taxiway",
+            "wr/landuse=port,harbour",
+            "wr/industrial=port,harbour",
+            "wr/harbour=yes",
+        ]),
     shell:
         """
-        python "{input.script}" \
-            --pbf "{input.pbf}" \
-            --output-parquet "{output.parquet}"
+        osmium tags-filter {input.pbf:q} {params.expression} --overwrite --output {output.pbf:q}
+        python {input.script:q} --pbf {output.pbf:q} --output {output.areas:q}
         """
 
 
@@ -318,9 +324,11 @@ rule apply_curated_network_edits:
 
 
 rule rails_costs:
-    """Estimate capital, O&M and investment costs per railway line."""
+    """Estimate replacement, investment and maintenance costs per railway line."""
     input:
         script=f"{PREPROCESS}/rails_costs.py",
+        helper="src/aftdb/costs.py",
+        parameters="cost_parameters.json",
         rail_network=f"{DATA}/infrastructure/africa_railways_network.gpkg",
         costs=f"{PREPARATION}/costs/Rail_Costs.xlsx",
     output:
@@ -329,6 +337,7 @@ rule rails_costs:
         """
         python "{input.script}" \
             --rail-network "{input.rail_network}" \
+            --parameters "{input.parameters}" \
             --costs "{input.costs}" \
             --output-costs "{output.costs}"
         """
@@ -502,8 +511,48 @@ rule road_connectivity:
         """
 
 
+rule facility_access:
+    """Anchor airports and ports on OSM areas; build their road access links.
+
+    Access roads that are not yet in the selected network are added along the
+    shortest full-topology path to it, tagged ``access_for``.
+    """
+    input:
+        script=f"{PREPROCESS}/facility_access.py",
+        helper="src/aftdb/access.py",
+        airports=f"{DATA}/infrastructure/africa_airport_network_rev.gpkg",
+        maritime=f"{DATA}/infrastructure/africa_maritime_network_PROVA_NEW1.gpkg",
+        iww=f"{DATA}/infrastructure/africa_iww_network.gpkg",
+        areas=f"{DATA}/osm/africa_transport_areas.geoparquet",
+        port_recipe="manual_edits/port_access_points.json",
+        road_edges=f"{DATA}/infrastructure/africa_roads_edges.geoparquet",
+        road_nodes=f"{DATA}/infrastructure/africa_roads_nodes.geoparquet",
+        country_cache=f"{DATA}/road_topology/countries",
+        boundaries=AFRICA_ADM0,
+    output:
+        airports=f"{DATA}/infrastructure/africa_airport_network_anchored.gpkg",
+        road_edges=f"{DATA}/infrastructure/africa_roads_edges_access.geoparquet",
+        road_nodes=f"{DATA}/infrastructure/africa_roads_nodes_access.geoparquet",
+        links=f"{DATA}/infrastructure/africa_facility_access_links.gpkg",
+        anchors=f"{RESULTS}/facility-anchors.csv",
+        review=f"{RESULTS}/port-anchor-review.csv",
+    resources:
+        mem_mb=32000,
+    shell:
+        """
+        python {input.script:q} --airports {input.airports:q} --maritime {input.maritime:q} \
+            --iww {input.iww:q} --areas {input.areas:q} --port-recipe {input.port_recipe:q} \
+            --road-edges {input.road_edges:q} --road-nodes {input.road_nodes:q} \
+            --country-cache {input.country_cache:q} --boundaries {input.boundaries:q} \
+            --output-airports {output.airports:q} \
+            --output-road-edges {output.road_edges:q} --output-road-nodes {output.road_nodes:q} \
+            --output-links {output.links:q} --output-anchors {output.anchors:q} \
+            --output-port-review {output.review:q}
+        """
+
+
 rule road_corridors_primary_roads:
-    """Route the named road corridors over the primary road network.
+    """Route the named road corridors on the full topology and merge the routes.
 
     NOTE: simplify this and following rules to add corridor names based
     on shortest-paths over start and end points.
@@ -511,20 +560,31 @@ rule road_corridors_primary_roads:
     input:
         utils="src/aftdb/utils.py",
         script=f"{PREPROCESS}/road_corridors_primary_roads.py",
-        road_edges=f"{DATA}/infrastructure/africa_roads_edges.geoparquet",
-        road_nodes=f"{DATA}/infrastructure/africa_roads_nodes.geoparquet",
+        helper="src/aftdb/corridors.py",
+        road_edges=f"{DATA}/infrastructure/africa_roads_edges_access.geoparquet",
+        road_nodes=f"{DATA}/infrastructure/africa_roads_nodes_access.geoparquet",
         corridors=f"{PREPARATION}/corridors/road_corridors.xlsx",
+        country_cache=f"{DATA}/road_topology/countries",
+        boundaries=AFRICA_ADM0,
+        authored_edits="manual_edits/authored_edits.json",
     output:
         nodes=f"{DATA}/infrastructure/africa_roads_nodes_withcorridors.geoparquet",
         edges=f"{DATA}/infrastructure/africa_roads_edges_withcorridors.geoparquet",
+        legs=f"{RESULTS}/road-corridor-primary-routing.csv",
+    resources:
+        mem_mb=24000,
     shell:
         """
         python "{input.script}" \
             --road-edges "{input.road_edges}" \
             --road-nodes "{input.road_nodes}" \
             --corridors "{input.corridors}" \
+            --country-cache "{input.country_cache}" \
+            --boundaries "{input.boundaries}" \
+            --authored-edits "{input.authored_edits}" \
             --output-nodes "{output.nodes}" \
-            --output-edges "{output.edges}"
+            --output-edges "{output.edges}" \
+            --output-legs "{output.legs}"
         """
 
 
@@ -646,9 +706,11 @@ rule road_processing:
 
 
 rule corridors_costs:
-    """Estimate capital, O&M and investment costs per road corridor."""
+    """Estimate replacement, upgrade and maintenance costs per road corridor."""
     input:
         script=f"{PREPROCESS}/corridors_costs.py",
+        helper="src/aftdb/costs.py",
+        parameters="cost_parameters.json",
         road_network=f"{DATA}/infrastructure/africa_roads_network.gpkg",
         costs=f"{PREPARATION}/costs/Roads_Costs.xlsx",
     output:
@@ -658,6 +720,7 @@ rule corridors_costs:
         """
         python "{input.script}" \
             --road-network "{input.road_network}" \
+            --parameters "{input.parameters}" \
             --costs "{input.costs}" \
             --output-merged-costs "{output.merged_costs}" \
             --output-corridor-costs "{output.corridor_costs}"
@@ -840,11 +903,12 @@ rule multi_modal_edges_creation:
     input:
         utils="src/aftdb/utils.py",
         script=f"{PREPROCESS}/multi_modal_edges_creation.py",
-        airports=f"{DATA}/infrastructure/africa_airport_network_rev.gpkg",
+        airports=f"{DATA}/infrastructure/africa_airport_network_anchored.gpkg",
         maritime=f"{DATA}/infrastructure/africa_maritime_network_PROVA_NEW1.gpkg",
         iww=f"{DATA}/infrastructure/africa_iww_network.gpkg",
         railways=f"{DATA}/infrastructure/africa_railways_network.gpkg",
         road_nodes=f"{DATA}/infrastructure/africa_roads_nodes_FINAL.geoparquet",
+        access_links=f"{DATA}/infrastructure/africa_facility_access_links.gpkg",
     output:
         multimodal=f"{DATA}/infrastructure/africa_multimodal_rev.gpkg",
     shell:
@@ -855,6 +919,7 @@ rule multi_modal_edges_creation:
             --iww "{input.iww}" \
             --railways "{input.railways}" \
             --road-nodes "{input.road_nodes}" \
+            --access-links "{input.access_links}" \
             --output-multimodal "{output.multimodal}"
         """
 
@@ -886,7 +951,7 @@ rule source_column:
         script=f"{PREPROCESS}/source_column.py",
         edits=f"{PREPARATION}/manual_edits/legacy_edits.json",
         maritime=f"{DATA}/infrastructure/africa_maritime_network_PROVA_NEW1.gpkg",
-        airports=f"{DATA}/infrastructure/africa_airport_network_rev.gpkg",
+        airports=f"{DATA}/infrastructure/africa_airport_network_anchored.gpkg",
         multimodal=f"{DATA}/infrastructure/africa_multimodal_rev.gpkg",
         roads=f"{DATA}/infrastructure/africa_roads_network.gpkg",
         railways=f"{DATA}/infrastructure/africa_railways_network.gpkg",

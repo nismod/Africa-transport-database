@@ -162,6 +162,7 @@ def main(
             "length_m",
             "asset_type",
             "corridor_name",
+            "access_for",
             "geometry",
         ]
     ]

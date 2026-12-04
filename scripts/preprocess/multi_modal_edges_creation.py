@@ -89,8 +89,14 @@ def get_mode_dataframe(
 @click.option("--iww", required=True, type=click.Path(exists=True))
 @click.option("--railways", required=True, type=click.Path(exists=True))
 @click.option("--road-nodes", required=True, type=click.Path(exists=True))
+@click.option(
+    "--access-links",
+    required=True,
+    type=click.Path(exists=True),
+    help="Airport, port and IWW road access links from facility_access.py.",
+)
 @click.option("--output-multimodal", required=True, type=click.Path())
-def main(airports, maritime, iww, railways, road_nodes, output_multimodal):
+def main(airports, maritime, iww, railways, road_nodes, access_links, output_multimodal):
     """Create the inter-modal links between sea, inland waterway, rail, air and road"""
     modes = (airports, maritime, iww, railways, road_nodes)
     epsg_meters = 3395  # To convert geometries to measure distances in meters
@@ -146,8 +152,19 @@ def main(airports, maritime, iww, railways, road_nodes, output_multimodal):
         "road_passenger": freight_connections + service_connections,
     }
 
+    # Road access for airports, ports and IWW facilities comes from their OSM
+    # areas (facility_access.py), not from a single nearest-node join.
+    links = gpd.read_file(access_links).to_crs(epsg=epsg_meters)
+    links = links.rename(columns={"mode": "from_infra"})
+    links["to_infra"] = "road"
+    links["link_type"] = links.from_infra + "-road"
+    links["usage_type"] = "freight/passenger"
+    road_access = [links]
+
     multi_df = []
     for idx, (f_m, t_m) in enumerate(zip(from_modes, to_modes)):
+        if t_m == "road" and f_m in ("sea", "IWW", "air"):
+            continue
         if f_m == "rail":
             if t_m == "road_freight":
                 f_df = get_mode_dataframe(
@@ -246,6 +263,20 @@ def main(airports, maritime, iww, railways, road_nodes, output_multimodal):
                 "geometry",
             ]
             multi_df.append(c_t_df)
+
+    for f_t_df in road_access:
+        multi_df.append(f_t_df)
+        reverse = f_t_df.rename(
+            columns={
+                "from_id": "to_id",
+                "to_id": "from_id",
+                "from_infra": "to_infra",
+                "to_infra": "from_infra",
+                "from_iso3": "to_iso3",
+                "to_iso3": "from_iso3",
+            }
+        )
+        multi_df.append(reverse)
 
     multi_df = gpd.GeoDataFrame(
         pd.concat(multi_df, axis=0, ignore_index=True),
