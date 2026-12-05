@@ -6,7 +6,13 @@ import geopandas as gpd
 import pandas as pd
 from shapely.geometry import LineString, Point, box
 
-from aftdb.access import SparseGraph, access_roads, match_airports, match_areas
+from aftdb.access import (
+    SparseGraph,
+    access_roads,
+    match_airports,
+    match_areas,
+    preferred_access,
+)
 from aftdb.corridors import exclude_rows, route_legs
 
 
@@ -37,6 +43,12 @@ class AccessTests(unittest.TestCase):
         crossing = roads[roads.osm_way_id == 2].iloc[0]
         # The access node is the way's node nearest the anchor (inside the area).
         self.assertEqual(crossing.node, "b")
+
+    def test_crossing_roads_are_preferred(self):
+        roads = access_roads(self.area, Point(0, 0), self.edges)
+        self.assertEqual(dict(zip(roads.osm_way_id, roads.crosses)), {2: True, 3: False})
+        self.assertEqual(preferred_access(roads).osm_way_id.tolist(), [2])
+        self.assertEqual(preferred_access(roads[~roads.crosses]).osm_way_id.tolist(), [3])
 
     def test_long_segments_passing_near_are_not_access_roads(self):
         # One segment touching the area whose ends are both ~110 km away.

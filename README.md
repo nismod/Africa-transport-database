@@ -199,7 +199,7 @@ release.
   `tools/check_road_corridors.py` report each leg.
 - **Facility access.** Airports and ports are matched to OSM areas
   (`scripts/preprocess/facility_access.py`) and linked to every road that
-  crosses or approaches the area. Ports without an OSM area use the v3
+  crosses the area boundary (or, if none does, every road within 250 m). Ports without an OSM area use the v3
   authored access points in `manual_edits/port_access_points.json`;
   mismatches are listed in `results/port-anchor-review.csv` with how to fix
   them. Airports and ports keep one rail link (nearest within 3 km).

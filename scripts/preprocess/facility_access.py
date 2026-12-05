@@ -8,7 +8,8 @@ For each airport, sea port and IWW facility:
 2. Anchor. Airports move to the terminal in their aerodrome nearest a road
    (else the aerodrome), keeping ``source_lon``/``source_lat`` and recording
    ``anchor_source``. Ports keep their (maritime/IWW network) point.
-3. Access. With an area: one link per access road (aftdb.access.access_roads),
+3. Access. With an area: one link per access road (aftdb.access.access_roads)
+   that crosses the area boundary, or failing any, per road within 250 m;
    and the full-topology path from each access node to the published road
    network is added to it (``access_for`` names the facility). Without an
    area, or if no access road reaches the published network: one link to the
@@ -32,6 +33,7 @@ from aftdb.access import (
     GEOD,
     SparseGraph,
     access_roads,
+    preferred_access,
     airport_anchor,
     buffer_m,
     geodesic_m,
@@ -204,17 +206,23 @@ def main(
             if graph is not None and facility.osm_area is not None and search is not None:
                 distance, predecessors, _ = search
                 roads = access_roads(facility.osm_area, facility.point, edges)
+                # Keep roads that reach the published network; prefer those
+                # crossing the area boundary over those merely nearby.
+                codes = roads.node.map(graph.vertex)
+                reachable = codes.notna() & codes.map(
+                    lambda c: c == c and bool(np.isfinite(distance[int(c)]))
+                )
+                roads = preferred_access(roads[reachable.astype(bool)])
                 for road in roads.itertuples():
-                    code = graph.vertex.get(road.node)
-                    if code is None or not np.isfinite(distance[code]):
-                        continue
                     path = graph.path_edges(predecessors, road.node)
                     for edge in path:
                         path_edges.setdefault(edge, set()).add(facility.id)
                     end = Point(road.node_point)
                     links.append(
                         {"from_id": facility.id, "to_id": road.node,
-                         "mode": facility.mode, "access": "OSM area access road",
+                         "mode": facility.mode,
+                         "access": "OSM area access road" if road.crosses
+                         else "OSM road near area",
                          "osm_way_id": road.osm_way_id,
                          "geometry": LineString([facility.point, end])}
                     )

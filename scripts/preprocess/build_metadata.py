@@ -167,7 +167,7 @@ SCOPE_AND_METHODS = [
     ("Ports", "Verschuur et al. global ports network merged with IMF PortWatch "
      "(3 km geodesic nearest join); PortWatch FSOs kept as oil terminals."),
     ("Multimodal links", "Airports, ports and IWW facilities: one link per OSM road "
-     "crossing or within 250 m of the facility's OSM area, else the nearest road "
+     "crossing the facility's OSM area boundary (if none, per road within 250 m), else the nearest road "
      "within 3 km; v3 authored port access points where a port has no OSM area. "
      "Rail: nearest station within 3 km. Lengths geodesic."),
     ("Lengths", "All length_m and distance_km are WGS84 geodesic. All layers are "

@@ -214,16 +214,18 @@ def airport_anchor(area, areas, road_nodes):
 def access_roads(area, anchor, edges):
     """Access roads of ``area``: one (osm_way_id, node) per OSM way.
 
-    A way counts if it crosses the area boundary or comes within
+    A way counts if it crosses the area boundary (``crosses``) or comes within
     ACCESS_BUFFER_M of it from outside; ways lying entirely inside the area do
-    not. Its access node is the way's node nearest the anchor; ways whose
+    not. Callers prefer crossing ways and use the nearby ones only when no
+    crossing way reaches the network (see ``preferred_access``). Its access node is the way's node nearest the anchor; ways whose
     nearest node is over MAX_ACCESS_LINK_M away are skipped.
     """
     zone = buffer_m(area, ACCESS_BUFFER_M)
     candidates = edges.iloc[edges.sindex.query(zone, predicate="intersects")]
     rows = []
     for way, group in candidates.groupby("osm_way_id"):
-        if group.geometry.union_all().difference(area).is_empty:
+        line = group.geometry.union_all()
+        if line.difference(area).is_empty:
             continue
         ends = pd.concat(
             [
@@ -253,9 +255,18 @@ def access_roads(area, anchor, edges):
                 "node": ends.node.iloc[best],
                 "node_point": ends.point.iloc[best],
                 "anchor_distance_m": distance[best],
+                "crosses": line.intersects(area),
             }
         )
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows, columns=["osm_way_id", "node", "node_point",
+                                       "anchor_distance_m", "crosses"])
+
+
+def preferred_access(roads):
+    """Roads crossing the area boundary if any, else the nearby ones."""
+    if len(roads) and roads.crosses.any():
+        return roads[roads.crosses]
+    return roads
 
 
 def to_geodataframe(rows, crs=4326):
