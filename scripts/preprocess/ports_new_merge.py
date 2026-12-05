@@ -11,6 +11,7 @@ from tqdm import tqdm
 
 from aftdb.utils import (
     geodesic_lengths,
+    in_scope_parts,
     network_od_path_estimations,
     sjoin_nearest_geodesic,
 )
@@ -140,6 +141,7 @@ def get_continent(x):
 @click.option("--port-calls", required=True, type=click.Path(exists=True))
 @click.option("--port-capacity", required=True, type=click.Path(exists=True))
 @click.option("--port-turnaround", required=True, type=click.Path(exists=True))
+@click.option("--scope", "scope_path", required=True, type=click.Path(exists=True))
 @click.option("--output-global-network", required=True, type=click.Path())
 @click.option("--output-africa-network", required=True, type=click.Path())
 def main(
@@ -148,6 +150,7 @@ def main(
     port_calls,
     port_capacity,
     port_turnaround,
+    scope_path,
     output_global_network,
     output_africa_network,
 ):
@@ -278,6 +281,11 @@ def main(
     """Remove the edges which contain nodes not found in the node list
     """
     connected = nodes_merged["infra"].isin(["port", OIL_TERMINAL])
+    # PortWatch-only ports (Melilla, Porto Santo) carry their own continent.
+    nodes_merged.loc[
+        in_scope_parts(gpd.GeoSeries(nodes_merged.geometry.values, crs=nodes_merged.crs), scope_path),
+        "continent",
+    ] = "Africa"
     nodes = nodes_merged[connected & (nodes_merged["continent"] == "Africa")][
         "id"
     ].values.tolist()

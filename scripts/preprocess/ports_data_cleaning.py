@@ -12,6 +12,7 @@ from shapely.geometry import LineString
 from tqdm import tqdm
 
 from aftdb.utils import (
+    in_scope_parts,
     geodesic_lengths,
     add_iso_code,
     add_lines,
@@ -73,6 +74,7 @@ def match_ports(df1, df2, df1_id_column, df2_id_column, cutoff_distance):
 @click.option("--africa-adm0", required=True, type=click.Path(exists=True))
 @click.option("--maritime-edges", required=True, type=click.Path(exists=True))
 @click.option("--suez-network", required=True, type=click.Path(exists=True))
+@click.option("--scope", "scope_path", required=True, type=click.Path(exists=True))
 @click.option("--output-global-network", required=True, type=click.Path())
 @click.option("--output-africa-network", required=True, type=click.Path())
 def main(
@@ -82,6 +84,7 @@ def main(
     africa_adm0,
     maritime_edges,
     suez_network,
+    scope_path,
     output_global_network,
     output_africa_network,
 ):
@@ -296,6 +299,8 @@ def main(
         geometry="geometry",
         crs="EPSG:4326",
     )
+    # Island parts filed under European countries count as Africa.
+    port_nodes.loc[in_scope_parts(port_nodes.geometry, scope_path), "Continent_Code"] = "AF"
     port_nodes.to_file(
         output_global_network,
         layer="nodes",

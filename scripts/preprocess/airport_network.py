@@ -9,14 +9,17 @@ import geopandas as gpd
 import pandas as pd
 from shapely.geometry import LineString
 
+from aftdb.utils import in_scope_parts
+
 
 @click.command()
 @click.option("--locations", required=True, type=click.Path(exists=True))
 @click.option("--flows", required=True, type=click.Path(exists=True))
 @click.option("--ourairports", required=True, type=click.Path(exists=True))
 @click.option("--legacy-edits", type=click.Path(exists=True))
+@click.option("--scope", "scope_path", required=True, type=click.Path(exists=True))
 @click.option("--output-network", required=True, type=click.Path())
-def main(locations, flows, ourairports, legacy_edits, output_network):
+def main(locations, flows, ourairports, legacy_edits, scope_path, output_network):
     """Keep World Bank routes between airports in African countries/territories.
 
     Classify the source country labels using country_converter. Prefer matching
@@ -33,7 +36,15 @@ def main(locations, flows, ourairports, legacy_edits, output_network):
         name: converter.convert(name, to="continent") for name in country_names
     }
     iso3 = {name: converter.convert(name, to="ISO3") for name in country_names}
-    table = table.loc[table["Country Name"].map(continents) == "Africa"].copy()
+    # African countries, plus the island parts filed under European countries
+    # (Canaries, Madeira) listed in africa_scope.json.
+    parts = in_scope_parts(
+        gpd.GeoSeries(
+            gpd.points_from_xy(table.Airport1Longitude, table.Airport1Latitude), crs=4326
+        ),
+        scope_path,
+    )
+    table = table.loc[(table["Country Name"].map(continents) == "Africa") | parts].copy()
     table["country"] = table["Country Name"]
     table["iso3"] = table.country.map(iso3)
     nodes = gpd.GeoDataFrame(

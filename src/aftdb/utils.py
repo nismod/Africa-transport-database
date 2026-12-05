@@ -213,6 +213,26 @@ def add_lines(x, from_nodes_df, to_nodes_df, from_nodes_id, to_nodes_id):
     return LineString([from_point.geometry.values[0], to_point.geometry.values[0]])
 
 
+def in_scope_parts(geometries, scope_path):
+    """True where a point lies in one of the scope's ``include_parts`` boxes.
+
+    Sources file the Canaries, Madeira, Ceuta and Melilla under Europe and
+    Réunion/Mayotte under France; ``africa_scope.json`` lists them with tight
+    bounding boxes. Combine with each source's own Africa test.
+    """
+    import json
+
+    from shapely.geometry import box
+
+    with open(scope_path, encoding="utf8") as stream:
+        parts = json.load(stream)["include_parts"]
+    geometries = gpd.GeoSeries(geometries).to_crs(4326)
+    inside = np.zeros(len(geometries), dtype=bool)
+    for part in parts:
+        inside |= geometries.within(box(*part["bbox"])).to_numpy()
+    return inside
+
+
 def sjoin_nearest_geodesic(left, right, max_m):
     """``gpd.sjoin_nearest(how="left")`` with a geodesic ``max_m`` threshold.
 

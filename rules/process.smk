@@ -73,6 +73,7 @@ rule ports_data_cleaning:
     input:
         utils="src/aftdb/utils.py",
         script=f"{PREPROCESS}/ports_data_cleaning.py",
+        scope=AFRICA_SCOPE,
         global_ports=f"{INCOMING}/verschuur_2022_global_ports/Network/nodes_maritime.gpkg",
         usgs_ports=USGS_PORTS,
         corridor_db=CORRIDOR_DB,
@@ -91,6 +92,7 @@ rule ports_data_cleaning:
             --africa-adm0 "{input.africa_adm0}" \
             --maritime-edges "{input.maritime_edges}" \
             --suez-network "{input.suez_network}" \
+            --scope "{input.scope}" \
             --output-global-network "{output.global_network}" \
             --output-africa-network "{output.africa_network}"
         """
@@ -101,6 +103,7 @@ rule ports_new_merge:
     input:
         utils="src/aftdb/utils.py",
         script=f"{PREPROCESS}/ports_new_merge.py",
+        scope=AFRICA_SCOPE,
         global_network=f"{DATA}/infrastructure/global_maritime_network.gpkg",
         ports_2025=f"{INCOMING}/portwatch/Ports.shp",
         port_calls=f"{PREPARATION}/portwatch/port_calls_average_2019-2024.csv",
@@ -117,6 +120,7 @@ rule ports_new_merge:
             --port-calls "{input.port_calls}" \
             --port-capacity "{input.port_capacity}" \
             --port-turnaround "{input.port_turnaround}" \
+            --scope "{input.scope}" \
             --output-global-network "{output.global_network}" \
             --output-africa-network "{output.africa_network}"
         """
@@ -760,6 +764,7 @@ rule airport_network:
     """Create the initial route network from World Bank points and flows."""
     input:
         script=f"{PREPROCESS}/airport_network.py",
+        scope=AFRICA_SCOPE,
         locations=f"{INCOMING}/world_bank_2023_airports/airport_volume_airport_locations.csv",
         flows=f"{INCOMING}/world_bank_2023_airports/airport_flows.shp",
         ourairports=f"{INCOMING}/airports/africa_airports_ourairport.gpkg",
@@ -770,7 +775,7 @@ rule airport_network:
         """
         python {input.script:q} --locations {input.locations:q} \
             --flows {input.flows:q} --ourairports {input.ourairports:q} \
-            --legacy-edits {input.edits:q} \
+            --legacy-edits {input.edits:q} --scope {input.scope:q} \
             --output-network {output.network:q}
         """
 

@@ -147,6 +147,14 @@ class PackageRegressionTests(unittest.TestCase):
         nodes = gpd.read_file(PACKAGE / "africa_roads_network.gpkg", layer="nodes",
                               ignore_geometry=True, columns=["iso3"])
         self.assertTrue({"REU", "MYT", "SHN", "ESP", "PRT"} <= set(nodes.iso3))
+        airports = gpd.read_file(PACKAGE / "africa_airport_network.gpkg", layer="nodes",
+                                 ignore_geometry=True)
+        self.assertTrue({"airport_LPA", "airport_FNC", "airport_RUN", "airport_HLE"}
+                        <= set(airports.id))
+        ports = gpd.read_file(PACKAGE / "africa_maritime_network.gpkg", layer="nodes",
+                              ignore_geometry=True)
+        island_ports = set(ports[ports.infra == "port"].iso3)
+        self.assertTrue({"ESP", "PRT", "REU", "MYT"} <= island_ports)
 
     def test_cost_tables(self):
         corridors = pd.read_csv(PACKAGE / "africa_corridors_costs.csv")
