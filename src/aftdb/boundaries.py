@@ -26,12 +26,16 @@ def read_boundaries(path):
     return frame[["iso3", "country", "geometry"]].reset_index(drop=True)
 
 
+# Degrees; the simplified boundaries only narrow the nearest-country search.
+SIMPLIFY = 0.01
+
+
 class BoundaryIndex:
     """Spatial indexes over the boundary layer for fast country lookup.
 
-    Polygons are cut into 1-degree tiles, so point-in-polygon tests touch a
-    small piece of coastline; a ~1 km simplified copy serves the
-    nearest-country fallback.
+    Polygons are cut into 1-degree tiles, so point-in-polygon and distance
+    tests touch a small piece of coastline; a ~1 km simplified copy narrows
+    the nearest-country search.
     """
 
     def __init__(self, boundaries, tile_degrees=1.0):
@@ -51,7 +55,7 @@ class BoundaryIndex:
         self.tile_owner = polygon[keep]
         shapely.prepare(self.tiles)
         self.tile_tree = shapely.STRtree(self.tiles)
-        self.coarse = shapely.simplify(geometries, 0.01)
+        self.coarse = shapely.simplify(geometries, SIMPLIFY)
         self.coarse_tree = shapely.STRtree(self.coarse)
 
     def owners(self, points):
@@ -69,18 +73,22 @@ class BoundaryIndex:
             )
             planar = np.empty(len(lost))
             planar[which] = distance
+            # The simplified copy (within SIMPLIFY degrees of the real
+            # boundaries) only bounds the search; distances are measured to
+            # the full-resolution tiles. A geodesically nearer polygon can be
+            # planar-farther by up to 1/cos(latitude).
             latitude = np.abs(shapely.get_y(lost))
-            reach = planar / np.maximum(np.cos(np.radians(latitude)), 0.1) + 1e-9
-            pair_point, pair_polygon = self.coarse_tree.query(
-                lost, predicate="dwithin", distance=reach
-            )
-            lines = shapely.shortest_line(lost[pair_point], self.coarse[pair_polygon])
+            reach = (planar + 2 * SIMPLIFY) / np.maximum(np.cos(np.radians(latitude)), 0.1)
+            pair_point, pair_tile = self.tile_tree.query(lost, predicate="dwithin", distance=reach)
+            lines = shapely.shortest_line(lost[pair_point], self.tiles[pair_tile])
             start = shapely.get_point(lines, 0)
             end = shapely.get_point(lines, 1)
             _, _, metres = GEOD.inv(
                 shapely.get_x(start), shapely.get_y(start), shapely.get_x(end), shapely.get_y(end)
             )
-            pairs = pd.DataFrame({"point": pair_point, "polygon": pair_polygon, "m": metres})
+            pairs = pd.DataFrame(
+                {"point": pair_point, "polygon": self.tile_owner[pair_tile], "m": metres}
+            )
             best = pairs.loc[pairs.groupby("point").m.idxmin()]
             owner[missing[best.point.to_numpy()]] = best.polygon.to_numpy()
         return owner, contained

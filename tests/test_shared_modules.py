@@ -4,7 +4,7 @@ import unittest
 
 import geopandas as gpd
 import pandas as pd
-from shapely.geometry import LineString, Point, box
+from shapely.geometry import LineString, Point, Polygon, box
 
 from aftdb.boundaries import BoundaryIndex, add_iso_code, assign_iso3
 from aftdb.geo import (
@@ -82,6 +82,19 @@ class BoundaryTests(unittest.TestCase):
         self.assertEqual(result.iso3.tolist(), ["AAA", "BBB", "BBB", "AAA"])
         self.assertEqual(result.contained.tolist(), [True, True, False, False])
         self.assertEqual(result.country.tolist()[0], "Aland")
+
+    def test_nearest_uses_full_resolution_boundaries(self):
+        # AAA's coast has a 0.008-degree bump, which the simplified copy
+        # loses. The point is 0.012 degrees from the bump and 0.015 from BBB.
+        coast = Polygon([(0, 0), (10, 0), (10, 4.99), (10.008, 4.99), (10.008, 5.01),
+                         (10, 5.01), (10, 10), (0, 10)])
+        frame = gpd.GeoDataFrame(
+            {"iso3": ["AAA", "BBB"], "country": ["Aland", "Bland"]},
+            geometry=[coast, box(10.035, 4, 11, 6)],
+            crs=4326,
+        )
+        result = assign_iso3(gpd.GeoSeries([Point(10.02, 5)], crs=4326), frame)
+        self.assertEqual(result.iso3.tolist(), ["AAA"])
 
     def test_lines_use_a_point_on_the_line(self):
         lines = gpd.GeoSeries([LineString([(21, 1), (29, 1)])], crs=4326)

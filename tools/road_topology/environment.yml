@@ -1,0 +1,16 @@
+name: aftdb-cpp
+channels:
+  - conda-forge
+dependencies:
+  - cxx-compiler
+  - cmake
+  - ninja
+  - libosmium
+  - protozero
+  - libarrow
+  - libparquet
+  - proj
+  - expat
+  - zlib
+  - bzip2
+  - lz4-c
