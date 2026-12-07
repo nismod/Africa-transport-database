@@ -11,7 +11,7 @@ from scipy.spatial import cKDTree
 from shapely.geometry import LineString, shape
 from tqdm import tqdm
 
-from aftdb.geo import geodesic_distances
+from aftdb.geo import nearest_join
 
 tqdm.pandas()
 
@@ -37,21 +37,12 @@ def create_edges_from_nearest_node_joins(
     from_df["from_infra"] = from_mode
     to_df["to_infra"] = to_mode
 
-    from_to_df = ckdnearest(
+    # Geodesically nearest node; ``dist`` and the threshold are geodesic metres.
+    from_to_df = nearest_join(
         from_df[["from_id", "from_iso_a3", "from_infra", "geometry"]],
         to_df[["to_id", "to_iso_a3", "to_infra", "geometry"]],
     )
     from_to_df["link_type"] = f"{from_mode}-{to_mode}"
-    # from_to_df["connection_type"] = connection_type
-
-    # The nearest node is found in the frames' (projected) CRS; the distance
-    # and the threshold test are geodesic.
-    if len(from_to_df):
-        targets = to_df.set_index("to_id").geometry
-        from_to_df["dist"] = geodesic_distances(
-            gpd.GeoSeries(from_to_df.geometry.values, crs=from_df.crs),
-            gpd.GeoSeries(targets.loc[from_to_df.to_id].values, crs=to_df.crs),
-        )
     from_to_df = from_to_df[from_to_df["dist"] <= distance_threshold]
 
     if len(from_to_df.index) > 0:

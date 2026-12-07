@@ -30,15 +30,14 @@ tqdm.pandas()
 @click.option("--output-network", required=True, type=click.Path())
 def main(output_network_edges, output_network_nodes, africa_adm0, output_network):
     """Select the river and lake routes connecting the prepared ports."""
-    epsg_meters = 3395
     # Step 3: Get the specific routes that connect IWW ports in Congo basin, reject other routes
     edges = gpd.read_parquet(output_network_edges)
     nodes = gpd.read_parquet(output_network_nodes)
 
-    edges = edges.to_crs(epsg=epsg_meters)
-    nodes = nodes.to_crs(epsg=epsg_meters)
-    routing_edges = edges[["from_node", "to_node", "edge_id", "geometry"]]
-    routing_edges["distance"] = routing_edges.geometry.length
+    edges = edges.to_crs(epsg=4326)
+    nodes = nodes.to_crs(epsg=4326)
+    routing_edges = edges[["from_node", "to_node", "edge_id", "geometry"]].copy()
+    routing_edges["distance"] = geodesic_lengths(routing_edges.geometry)
     G = ig.Graph.TupleList(
         routing_edges.itertuples(index=False),
         edge_attrs=list(routing_edges.columns)[2:],
@@ -105,7 +104,7 @@ def main(output_network_edges, output_network_nodes, africa_adm0, output_network
     africa_edges.drop("node_id", axis=1, inplace=True)
     africa_edges["length_m"] = geodesic_lengths(africa_edges.geometry)
     africa_edges, africa_nodes = get_components_and_size(
-        africa_edges, africa_nodes, network_crs=epsg_meters
+        africa_edges, africa_nodes
     )
     africa_edges.rename(
         columns={"edge_id": "id", "from_node": "from_id", "to_node": "to_id"},

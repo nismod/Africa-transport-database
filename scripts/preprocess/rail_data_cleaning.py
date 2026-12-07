@@ -11,7 +11,7 @@ from tqdm import tqdm
 
 from aftdb import ids
 from aftdb.boundaries import add_iso_code
-from aftdb.geo import geodesic_distances, geodesic_lengths
+from aftdb.geo import geodesic_lengths, nearest_join
 from aftdb.ids import prefixed
 from aftdb.rail import (
     RailGraph,
@@ -23,7 +23,6 @@ from aftdb.rail import (
     set_line_status,
 )
 from aftdb.utils import (
-    ckdnearest,
     components,
     convert_json_geopandas,
     create_network_from_nodes_and_edges,
@@ -109,7 +108,6 @@ def main(
     join_threshold_m,
 ):
     """Build the Africa railway network from OSM and corridor project data"""
-    epsg_meters = 3395  # To convert geometries to measure distances in meters
     with open(authored_edits, encoding="utf8") as fh:
         authored = json.load(fh)
     clips = {clip["line"]: clip for clip in authored.get("rail_project_clips", [])}
@@ -362,7 +360,7 @@ def main(
                     clips[line_name]["clip_within_m_of_base"],
                 )
                 print(
-                    f"* Clipped {line_name} to {clipped.to_crs(epsg_meters).length.sum() / 1000:.1f} km"
+                    f"* Clipped {line_name} to {geodesic_lengths(clipped.geometry).sum() / 1000:.1f} km"
                 )
                 df_lines = gpd.GeoDataFrame(
                     pd.concat([df_lines[~selected], clipped], ignore_index=True),
@@ -399,7 +397,7 @@ def main(
             # Join network components which are very close
             all_components = list(set(nodes["component"].values.tolist()))
             component_dfs = []
-            nodes = nodes.to_crs(epsg=epsg_meters)
+            nodes = nodes.to_crs(epsg=4326)
             for c in range(len(all_components) - 1):
                 for p in range(c + 1, len(all_components)):
                     c1 = nodes[nodes["component"] == all_components[c]][
@@ -408,10 +406,8 @@ def main(
                     c2 = nodes[nodes["component"] == all_components[p]][
                         ["node_id", "geometry"]
                     ]
-                    distances = ckdnearest(c1, c2)
-                    # Mercator overstates distance by 1/cos(latitude): search
-                    # generously here, test geodesically below.
-                    distances = distances[distances["dist"] <= 1.5 * distance_threshold]
+                    distances = nearest_join(c1, c2)
+                    distances = distances[distances["dist"] <= distance_threshold]
                     print(distances)
                     if len(distances.index) > 0:
                         distances.columns = [
@@ -425,15 +421,7 @@ def main(
                             columns={"node_id": "to_node", "geometry": "to_geometry"},
                             inplace=True,
                         )
-                        distances = distances[
-                            geodesic_distances(
-                                gpd.GeoSeries(distances.from_geometry.values, crs=epsg_meters),
-                                gpd.GeoSeries(distances.to_geometry.values, crs=epsg_meters),
-                            )
-                            <= distance_threshold
-                        ].reset_index(drop=True)
-                        if distances.empty:
-                            continue
+                        distances = distances.reset_index(drop=True)
                         distances["geometry"] = distances.progress_apply(
                             lambda x: LineString([x.from_geometry, x.to_geometry]),
                             axis=1,
@@ -453,7 +441,7 @@ def main(
                             distances, inputs["project_attributes"]
                         )
                         distances = gpd.GeoDataFrame(
-                            distances, geometry="geometry", crs=epsg_meters
+                            distances, geometry="geometry", crs=4326
                         )
                         distances = distances.to_crs(epsg=df_crs)
                         component_dfs.append(distances)
@@ -589,17 +577,10 @@ def main(
             max_edge_id = max(max_edge_id + 1 + df_edges.index.values)
             if inputs["find_nearest"] is True:
                 distance_threshold = inputs["distance_threshold"]
-                c2 = rail_nodes.copy()[["oid", "geometry"]].to_crs(epsg=epsg_meters)
-                c1 = df_nodes.copy()[["oid", "geometry"]].to_crs(epsg=epsg_meters)
+                c2 = rail_nodes.copy()[["oid", "geometry"]].to_crs(epsg=4326)
+                c1 = df_nodes.copy()[["oid", "geometry"]].to_crs(epsg=4326)
                 c1.rename(columns={"oid": "source"}, inplace=True)
-                dist = ckdnearest(c1, c2)
-                dist["dist"] = geodesic_distances(
-                    gpd.GeoSeries(dist.geometry.values, crs=epsg_meters),
-                    gpd.GeoSeries(
-                        c2.set_index("oid").geometry.loc[dist.oid].values,
-                        crs=epsg_meters,
-                    ),
-                )
+                dist = nearest_join(c1, c2)
                 same_points = dist[dist["dist"] <= 1.0e-2]
                 if len(same_points.index) > 0:
                     for r in same_points.itertuples():
@@ -628,7 +609,7 @@ def main(
                     )
                     distances = add_attributes(distances, inputs["project_attributes"])
                     distances = gpd.GeoDataFrame(
-                        distances, geometry="geometry", crs=epsg_meters
+                        distances, geometry="geometry", crs=4326
                     )
                     distances = distances.to_crs(epsg=df_crs)
                     all_edges.append(distances)

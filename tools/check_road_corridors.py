@@ -21,6 +21,7 @@ import pyarrow.parquet as pq
 from pyproj import Geod
 
 from aftdb.corridors import exclude_rows
+from aftdb.geo import nearest_geodesic
 
 GEOD = Geod(ellps="WGS84")
 CORRIDORS = ("primary", "Lobito", "MDG", "NS", "TA", "TSH")
@@ -28,22 +29,8 @@ CORRIDORS = ("primary", "Lobito", "MDG", "NS", "TA", "TSH")
 
 def snap(points, nodes):
     """Nearest node for each point, with geodesic snap distance in metres."""
-    nearest = gpd.sjoin_nearest(points.to_crs(3395), nodes.to_crs(3395), how="left")
-    nearest = (
-        nearest.reset_index()
-        .sort_values(["index", "id"])
-        .drop_duplicates("index")
-        .sort_values("index")
-        .reset_index(drop=True)
-    )
-    node_points = nodes.set_index("id").geometry.to_crs(4326)
-    targets = node_points.loc[nearest.id]
-    _, _, distance = GEOD.inv(
-        points.geometry.x.values,
-        points.geometry.y.values,
-        targets.x.values,
-        targets.y.values,
-    )
+    position, distance = nearest_geodesic(points.geometry, nodes.geometry)
+    nearest = nodes.drop(columns="geometry").iloc[position].reset_index(drop=True)
     nearest["snap_distance_m"] = distance
     return nearest
 

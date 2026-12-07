@@ -11,7 +11,7 @@ from tqdm import tqdm
 
 from aftdb import ids
 from aftdb.boundaries import BoundaryIndex, assign_iso3, in_scope_parts, read_boundaries
-from aftdb.geo import geodesic_lengths
+from aftdb.geo import geodesic_lengths, nearest_join
 from aftdb.ids import prefixed
 from aftdb.utils import (
     add_lines,
@@ -69,8 +69,12 @@ def main(
     output_africa_network,
 ):
     """Match USGS, corridor and global port datasets into the maritime network"""
-    epsg_meters = 3395  # To convert geometries to measure distances in meters
-    cutoff_distance = 6600  # We assume ports within 6.6km are the same
+    # TODO(decision pending): this port-identity match is still measured in
+    # World Mercator (overstates distance by 1/cos(lat)). Measured
+    # geodesically, USGS "Bur Said" falls within 6.6 km of Port Said and is no
+    # longer added, which shifts every later generated port ID by one.
+    epsg_meters = 3395
+    cutoff_distance = 6600  # Ports within 6.6 km (Mercator) are the same port
     # 1. Read USGS data, Global ports dataset, African development corridor datasets
     df_global_ports = gpd.read_file(global_ports)
     df_ports_shp = gpd.read_file(usgs_ports)
@@ -241,9 +245,7 @@ def main(
             "A required Suez connection anchor is missing from the global ports"
         )
     canal_targets = suez_canal_nodes[["id", "geometry"]].rename(columns={"id": "to_id"})
-    suez_lines = ckdnearest(
-        anchors.to_crs(epsg=epsg_meters), canal_targets.to_crs(epsg=epsg_meters)
-    ).rename(columns={"id": "from_id", "infra": "from_infra"})
+    suez_lines = nearest_join(anchors, canal_targets).rename(columns={"id": "from_id", "infra": "from_infra"})
     source_geometry = anchors.set_index("id").geometry
     target_geometry = canal_targets.set_index("to_id").geometry
     suez_lines["to_infra"] = "maritime"

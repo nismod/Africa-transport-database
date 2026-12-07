@@ -7,7 +7,14 @@ import pandas as pd
 from shapely.geometry import LineString, Point, box
 
 from aftdb.boundaries import BoundaryIndex, add_iso_code, assign_iso3
-from aftdb.geo import geodesic_distance, geodesic_lengths, nearest_within
+from aftdb.geo import (
+    geodesic_distance,
+    geodesic_lengths,
+    local_metric_crs,
+    nearest_join,
+    nearest_within,
+    sjoin_nearest_geodesic,
+)
 from aftdb.ids import PORT, prefixed, underscore_ids
 
 
@@ -37,6 +44,32 @@ class GeoTests(unittest.TestCase):
         result = nearest_within(points, targets, max_m=1000)
         self.assertEqual(result.target.tolist()[0], "near")
         self.assertTrue(pd.isna(result.target.tolist()[1]))
+
+    def test_nearest_is_geodesic_not_planar_degrees(self):
+        # At 60N a degree of longitude is half a degree of latitude: the east
+        # target is geodesically nearer although planar-farther in degrees.
+        points = gpd.GeoDataFrame({"pid": [1]}, geometry=[Point(0, 60)], crs=4326)
+        targets = gpd.GeoDataFrame(
+            {"tid": ["north", "east"]}, geometry=[Point(0, 60.8), Point(1.2, 60)], crs=4326
+        )
+        joined = nearest_join(points, targets)
+        self.assertEqual(list(joined.columns), ["pid", "geometry", "tid", "dist"])
+        self.assertEqual(joined.tid[0], "east")
+        self.assertAlmostEqual(joined.dist[0], geodesic_distance(Point(0, 60), Point(1.2, 60)))
+
+    def test_sjoin_nearest_geodesic_matches_geopandas_columns(self):
+        left = gpd.GeoDataFrame({"id": [1, 2], "a": [0, 0]},
+                                geometry=[Point(0, 0), Point(5, 5)], crs=4326)
+        right = gpd.GeoDataFrame({"id": [9], "b": ["x"]}, geometry=[Point(0, 0.01)], crs=4326)
+        joined = sjoin_nearest_geodesic(left, right, 3000)
+        self.assertEqual(list(joined.columns), ["id_left", "a", "geometry", "index_right", "id_right", "b"])
+        self.assertEqual(joined.id_right.tolist()[0], 9)
+        self.assertTrue(pd.isna(joined.index_right.tolist()[1]))
+
+    def test_local_metric_crs_buffers_in_metres(self):
+        line = gpd.GeoSeries([LineString([(30, -5), (30.01, -5)])], crs=4326)
+        local = line.to_crs(local_metric_crs(line))
+        self.assertAlmostEqual(local.length[0], geodesic_lengths(line)[0], delta=1)
 
 
 class BoundaryTests(unittest.TestCase):

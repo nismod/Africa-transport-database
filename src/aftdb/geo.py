@@ -83,37 +83,99 @@ def distance_to(geometry, point):
     return geodesic_distance(point, nearest_point(geometry, point))
 
 
-def sjoin_nearest_geodesic(left, right, max_m):
-    """``gpd.sjoin_nearest(how="left")`` with a geodesic ``max_m`` threshold.
+def sjoin_nearest_geodesic(left, right, max_m=np.inf):
+    """``gpd.sjoin_nearest(left, right, how="left")`` for points, by geodesic distance.
 
-    The nearest feature is found in the frames' CRS (lon/lat or projected),
-    searching generously; matches further than ``max_m`` geodesic metres are
-    dropped and the row kept unmatched.
+    Same columns as geopandas (``index_right``; overlapping names suffixed
+    ``_left``/``_right``); rows whose nearest point is further than ``max_m``
+    geodesic metres stay unmatched (NaN). Ties keep one match.
     """
-    if left.crs is not None and left.crs.is_geographic:
-        latitude = float(np.abs(to_lonlat(left.geometry).y).max()) if len(left) else 0.0
-        search = degrees_for(max_m, latitude)
+    import pandas as pd
+
+    overlap = (set(left.columns) & set(right.columns)) - {"geometry"}
+    joined = left.rename(columns={c: f"{c}_left" for c in overlap})
+    others = right.drop(columns=right.geometry.name).rename(
+        columns={c: f"{c}_right" for c in overlap}
+    )
+    others.insert(0, "index_right", right.index)
+    if len(left) and len(right):
+        position, distance = nearest_geodesic(left.geometry, right.geometry)
+        matched = others.iloc[position].reset_index(drop=True)
+        matched = matched.astype(object)
+        matched.loc[distance > max_m, :] = np.nan
     else:
-        # Mercator overstates distance by up to 1/cos(latitude).
-        search = max_m * 1.5
-    joined = gpd.sjoin_nearest(left, right, how="left", max_distance=search)
-    matched = joined["index_right"].notna()
-    if matched.any():
-        targets = right.geometry.loc[joined.loc[matched, "index_right"].astype(int)]
-        distance = geodesic_distances(
-            gpd.GeoSeries(joined.loc[matched].geometry.values, crs=left.crs),
-            gpd.GeoSeries(targets.values, crs=right.crs),
-        )
-        too_far = joined.index[matched][distance > max_m]
-        overlap = (set(left.columns) & set(right.columns)) - {"geometry"}
-        right_columns = (
-            ["index_right"]
-            + [f"{c}_right" for c in overlap]
-            + [c for c in right.columns if c not in overlap and c != "geometry"]
-        )
-        joined.loc[too_far, right_columns] = np.nan
-        joined = joined[~(joined.index.duplicated() & joined.index.isin(too_far))]
+        matched = pd.DataFrame(np.nan, index=range(len(left)), columns=others.columns)
+    matched.index = left.index
+    matched = matched.infer_objects()
+    for column in others.columns:
+        joined[column] = matched[column]
     return joined
+
+
+def local_metric_crs(geometries):
+    """An azimuthal equidistant CRS centred on ``geometries`` (any CRS).
+
+    Planar operations in it (buffers, lengths) are in metres, accurate to
+    well under 1% within a few hundred km of the centre; use it where a
+    geodesic buffer is needed.
+    """
+    from pyproj import CRS
+
+    xmin, ymin, xmax, ymax = to_lonlat(geometries).total_bounds
+    return CRS.from_proj4(
+        f"+proj=aeqd +lat_0={(ymin + ymax) / 2} +lon_0={(xmin + xmax) / 2} "
+        "+datum=WGS84 +units=m +no_defs"
+    )
+
+
+def _unit_vectors(series):
+    lon, lat = np.radians(series.x.values), np.radians(series.y.values)
+    return np.column_stack([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)])
+
+
+def nearest_geodesic(points, targets, k=8):
+    """Position in ``targets`` of each point's geodesically nearest target, and
+    the distance in metres. Both are point GeoSeries in any CRS (non-empty).
+
+    Candidates come from a k-d tree on the unit sphere (chord length ranks like
+    great-circle distance); the ``k`` nearest are re-measured on the ellipsoid.
+    """
+    from scipy.spatial import cKDTree
+
+    p, t = to_lonlat(points), to_lonlat(targets)
+    if len(p) == 0 or len(t) == 0:
+        return np.zeros(len(p), dtype=int), np.full(len(p), np.inf)
+    k = min(k, len(t))
+    _, idx = cKDTree(_unit_vectors(t)).query(_unit_vectors(p), k=k)
+    idx = np.asarray(idx).reshape(len(p), k)
+    best = np.full(len(p), np.inf)
+    best_idx = np.zeros(len(p), dtype=int)
+    for column in range(k):
+        candidates = idx[:, column]
+        _, _, d = GEOD.inv(p.x.values, p.y.values, t.x.values[candidates], t.y.values[candidates])
+        better = d < best
+        best[better] = d[better]
+        best_idx[better] = candidates[better]
+    return best_idx, best
+
+
+def nearest_join(left, right):
+    """Geodesic ``ckdnearest``: ``left`` (index reset) with the columns of its
+    nearest ``right`` point appended, then ``dist`` in geodesic metres.
+
+    Column order matches ``aftdb.utils.ckdnearest``; geometry stays ``left``'s.
+    """
+    import pandas as pd
+
+    position, distance = nearest_geodesic(left.geometry, right.geometry)
+    columns = right.drop(columns=right.geometry.name)
+    if len(right):
+        nearest = columns.iloc[position].reset_index(drop=True)
+    else:
+        nearest = pd.DataFrame(np.nan, index=range(len(left)), columns=columns.columns)
+    return pd.concat(
+        [left.reset_index(drop=True), nearest, pd.Series(distance, name="dist")], axis=1
+    )
 
 
 def nearest_within(points, targets, max_m, target_id="id"):
@@ -124,29 +186,11 @@ def nearest_within(points, targets, max_m, target_id="id"):
     ``target_id`` or None) and ``distance_m``.
     """
     import pandas as pd
-    from scipy.spatial import cKDTree
 
-    p, t = to_lonlat(points.geometry), to_lonlat(targets.geometry)
     result = pd.DataFrame({"target": None, "distance_m": np.inf}, index=points.index)
-    if len(p) == 0 or len(t) == 0:
+    if len(points) == 0 or len(targets) == 0:
         return result
-    # Candidates on the unit sphere (chord distance ranks like geodesic).
-    def xyz(series):
-        lon, lat = np.radians(series.x.values), np.radians(series.y.values)
-        return np.column_stack([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)])
-
-    tree = cKDTree(xyz(t))
-    k = min(8, len(t))
-    _, idx = tree.query(xyz(p), k=k)
-    idx = idx.reshape(len(p), k)
-    best = np.full(len(p), np.inf)
-    best_idx = np.zeros(len(p), dtype=int)
-    for column in range(k):
-        candidates = idx[:, column]
-        _, _, d = GEOD.inv(p.x.values, p.y.values, t.x.values[candidates], t.y.values[candidates])
-        better = d < best
-        best[better] = d[better]
-        best_idx[better] = candidates[better]
+    best_idx, best = nearest_geodesic(points.geometry, targets.geometry)
     within = best <= max_m
     ids = targets[target_id].to_numpy()[best_idx]
     result["target"] = np.where(within, ids, None)

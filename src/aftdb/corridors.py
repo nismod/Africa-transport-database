@@ -14,6 +14,8 @@ import pandas as pd
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
 
+from aftdb.geo import nearest_geodesic
+
 # Cost multiplier on length by OSM class (link variants share their parent's).
 CLASS_PENALTY = {
     "motorway": 1.0,
@@ -118,15 +120,8 @@ def route_legs(graph_edges, legs, limits=None):
 
 def snap_waypoints(points, nodes):
     """Nearest node ID for each waypoint, in the order of ``points``."""
-    joined = gpd.sjoin_nearest(
-        points.to_crs(3395), nodes[["id", "geometry"]].to_crs(3395), how="left"
-    ).reset_index()
-    joined = (
-        joined.sort_values(["index", "id"])
-        .drop_duplicates("index")
-        .sort_values("index")
-    )
-    return joined.id.to_numpy()
+    position, _ = nearest_geodesic(points.geometry, nodes.geometry)
+    return nodes.id.to_numpy()[position]
 
 
 def read_country(cache, iso3):

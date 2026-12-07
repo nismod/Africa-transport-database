@@ -19,6 +19,9 @@ tqdm.pandas()
 @click.option("--output-network-edges", required=True, type=click.Path())
 @click.option("--output-network-nodes", required=True, type=click.Path())
 def main(output_river_edges, iww_ports, output_network_edges, output_network_nodes):
+    # World Mercator here is only a conformal plane for snkit's nearest-point
+    # linking of ports to rivers (no distance threshold is involved). In plain
+    # lon/lat the link feet move by up to 85 m and most links get longer.
     epsg_meters = 3395
     # Step 2: Select the big connected rivers across Africa based on the largest component sizes
     component_size_threshold = (

@@ -53,7 +53,6 @@ def main(
     output_africa_network,
 ):
     """Merge the 2025 IMF PortWatch port statistics into the maritime network"""
-    epsg_meters = 3395  # To convert geometries to measure distances in meters
     # 1. Read the previously created dataset
     df = gpd.read_file(
         global_network,
@@ -99,9 +98,9 @@ def main(
     merged_gdf.loc[oil_terminals, "infra"] = OIL_TERMINAL
     merged_gdf.drop(columns=["country_csv", "ISO3_csv"], inplace=True, errors="ignore")
 
-    # Ensure both GeoDataFrames are in the same CRS
-    merged_gdf = merged_gdf.to_crs(epsg=epsg_meters)
-    df = df.to_crs(epsg=epsg_meters)
+    # Both in lon/lat; nearest matches and thresholds are geodesic.
+    merged_gdf = merged_gdf.to_crs(epsg=4326)
+    df = df.to_crs(epsg=4326)
     port_df = df[df["infra"] == "port"]
 
     # Perform spatial join: 'left' to keep all rows from df
@@ -110,9 +109,7 @@ def main(
         [
             sjoin_nearest_geodesic(merged_gdf[~terminal_rows], port_df, 3000),
             # Same columns, but never matched to a port.
-            gpd.sjoin_nearest(
-                merged_gdf[terminal_rows], port_df, how="left", max_distance=1e-9
-            ),
+            sjoin_nearest_geodesic(merged_gdf[terminal_rows], port_df, max_m=-1),
         ]
     )
 
@@ -136,7 +133,7 @@ def main(
     )
 
     # Convert to GeoDataFrame again with correct CRS
-    nodes_merged = gpd.GeoDataFrame(nodes_merged, geometry="geometry", crs=epsg_meters)
+    nodes_merged = gpd.GeoDataFrame(nodes_merged, geometry="geometry", crs=4326)
     nodes_merged["infra_left"] = nodes_merged["infra_left"].fillna(
         nodes_merged["infra_right"]
     )
@@ -171,7 +168,7 @@ def main(
         inplace=True,
     )
 
-    nodes_merged = gpd.GeoDataFrame(nodes_merged, geometry="geometry", crs=epsg_meters)
+    nodes_merged = gpd.GeoDataFrame(nodes_merged, geometry="geometry", crs=4326)
     nodes_merged["vessel_cou"] = nodes_merged["vessel_cou"].fillna(0)
     nodes_merged = nodes_merged.sort_values(by="vessel_cou", ascending=False)
     nodes_merged = nodes_merged.drop_duplicates(subset=["id"], keep="first")
@@ -200,10 +197,8 @@ def main(
     ]
     print(df_origins)
     df_origins.rename(columns={"id": "from_id"}, inplace=True)
-    left_join = gpd.sjoin_nearest(
-        df_origins,
-        nodes_merged[~connected][["id", "infra", "geometry"]],
-        how="left",
+    left_join = sjoin_nearest_geodesic(
+        df_origins, nodes_merged[~connected][["id", "infra", "geometry"]]
     )
     left_join.drop("index_right", axis=1, inplace=True)
     left_join.rename(
@@ -228,10 +223,7 @@ def main(
     )
     left_join.drop(["from_geometry", "to_geometry"], axis=1, inplace=True)
 
-    left_join = gpd.GeoDataFrame(
-        left_join, geometry="geometry", crs=f"EPSG:{epsg_meters}"
-    )
-    left_join = left_join.to_crs(epsg=4326)
+    left_join = gpd.GeoDataFrame(left_join, geometry="geometry", crs=4326)
     print(left_join)
 
     right_join = left_join.copy()

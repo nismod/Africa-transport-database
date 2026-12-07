@@ -101,7 +101,6 @@ def get_mode_dataframe(
 def main(airports, maritime, iww, railways, road_nodes, access_links, output_multimodal):
     """Create the inter-modal links between sea, inland waterway, rail, air and road"""
     modes = (airports, maritime, iww, railways, road_nodes)
-    epsg_meters = 3395  # To convert geometries to measure distances in meters
     from_modes = ["sea", "sea", "IWW", "IWW", "rail", "rail", "air", "air"]
     to_modes = [
         "rail",
@@ -156,7 +155,7 @@ def main(airports, maritime, iww, railways, road_nodes, access_links, output_mul
 
     # Road access for airports, ports and IWW facilities comes from their OSM
     # areas (facility_access.py), not from a single nearest-node join.
-    links = gpd.read_file(access_links).to_crs(epsg=epsg_meters)
+    links = gpd.read_file(access_links).to_crs(epsg=4326)
     links = links.rename(columns={"mode": "from_infra"})
     links["to_infra"] = "road"
     links["link_type"] = links.from_infra + "-road"
@@ -200,8 +199,8 @@ def main(airports, maritime, iww, railways, road_nodes, access_links, output_mul
             f_df = get_mode_dataframe(f_m, *modes)
             t_df = get_mode_dataframe(t_m, *modes)
         f_t_df = create_edges_from_nearest_node_joins(
-            f_df.to_crs(epsg=epsg_meters),
-            t_df.to_crs(epsg=epsg_meters),
+            f_df.to_crs(epsg=4326),
+            t_df.to_crs(epsg=4326),
             "id",
             "id",
             "iso3",
@@ -283,9 +282,8 @@ def main(airports, maritime, iww, railways, road_nodes, access_links, output_mul
     multi_df = gpd.GeoDataFrame(
         pd.concat(multi_df, axis=0, ignore_index=True),
         geometry="geometry",
-        crs=f"EPSG:{epsg_meters}",
+        crs="EPSG:4326",
     )
-    multi_df = multi_df.to_crs(epsg=4326)
     multi_df["id"] = multi_df.index.values.tolist()
     multi_df["id"] = prefixed(ids.INTERMODAL_EDGE, multi_df.id)
 

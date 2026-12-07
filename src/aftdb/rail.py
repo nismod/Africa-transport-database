@@ -5,7 +5,6 @@ integer ``oid`` node/edge IDs and ``source``/``target`` edge endpoints, as built
 in ``scripts/preprocess/rail_data_cleaning.py`` before IDs are prefixed.
 """
 
-import math
 
 import geopandas as gpd
 import numpy as np
@@ -14,7 +13,7 @@ import shapely
 from shapely.geometry import LineString, Point
 from shapely.ops import substring
 
-from aftdb.geo import degrees_for, geodesic_distance, geodesic_length
+from aftdb.geo import degrees_for, geodesic_distance, geodesic_length, local_metric_crs
 
 
 class UnionFind:
@@ -64,12 +63,11 @@ def delete_base_edges(edges, deletions):
 def clip_to_base(lines, base_edges, metres):
     """Drop the parts of ``lines`` lying within ``metres`` of ``base_edges``."""
     crs = lines.crs
-    projected = lines.to_crs(epsg=3395)
-    near = base_edges.to_crs(epsg=3395)
+    local = local_metric_crs(lines.geometry)
+    projected = lines.to_crs(local)
+    near = base_edges.to_crs(local)
     near = near[near.intersects(projected.union_all().buffer(10 * metres))]
-    # Mercator stretches distances by 1/cos(latitude); widen the buffer to match.
-    latitude = abs(lines.union_all().centroid.y)
-    buffer = near.buffer(metres / math.cos(math.radians(latitude))).union_all()
+    buffer = near.buffer(metres).union_all()
     projected["geometry"] = projected.geometry.difference(buffer)
     clipped = projected.explode(index_parts=False)
     clipped = clipped[~clipped.geometry.is_empty & (clipped.geometry.length > 10)]
