@@ -9,10 +9,6 @@ incoming
 │       ├── africa_rail_network.geojson
 │       ├── africa_rail_nodes.geojson
 │       └── africa_railways.gpkg
-├── africa_roads
-│   ├── africa_main_roads.gpkg
-│   ├── edges_with_topology.gpq
-│   └── nodes_with_topology.gpq
 ├── airports
 │   ├── africa_airports_ourairport.gpkg
 │   └── airports.csv
@@ -37,8 +33,12 @@ incoming
 │   │   ├── ccg_country_codes.csv
 │   │   └── un_pop_df.gpkg
 │   ├── corridors
+│   │   ├── Lobito_corridor.xlsx
+│   │   ├── MDG_corridor.xlsx
+│   │   ├── NS_corridor.xlsx
 │   │   ├── road_corridors.xlsx
-│   │   └── {corridor}_corridor.xlsx
+│   │   ├── TA_corridor.xlsx
+│   │   └── TSH_corridor.xlsx
 │   ├── costs
 │   │   ├── Rail_Costs.xlsx
 │   │   └── Roads_Costs.xlsx
@@ -114,25 +114,9 @@ data
 │   ├── africa_multimodal_withsources.gpkg
 │   ├── africa_rails_costs.csv
 │   ├── africa_railways_network_withsources.gpkg
-│   ├── africa_roads_edges.geoparquet
-│   ├── africa_roads_edges_access.geoparquet
-│   ├── africa_roads_edges_cleaned.geoparquet
-│   ├── africa_roads_edges_FINAL.geoparquet
-│   ├── africa_roads_edges_FINAL_last.geoparquet
-│   ├── africa_roads_edges_PROVA_{corridor,Lobito|TA|TSH|NS|MDG}_corridor.geoparquet
-│   ├── africa_roads_edges_withcorridors.geoparquet
-│   ├── africa_roads_network_adjusted.gpkg
-│   ├── africa_roads_network_cleaned.gpkg
 │   ├── africa_roads_network_withsources.gpkg
-│   ├── africa_roads_nodes.geoparquet
-│   ├── africa_roads_nodes_access.geoparquet
-│   ├── africa_roads_nodes_cleaned.geoparquet
-│   ├── africa_roads_nodes_FINAL.geoparquet
-│   ├── africa_roads_nodes_PROVA_{corridor,Lobito|TA|TSH|NS|MDG}_corridor.geoparquet
-│   ├── africa_roads_nodes_withcorridors.geoparquet
 │   ├── africa_{mode,railways|iww}_network.gpkg
 │   ├── africa_{mode}_network_uncurated.gpkg
-│   ├── merged_costs_data.csv
 │   ├── merged_validation_datasets.csv
 │   ├── merged_validation_datasets.parquet
 │   ├── merged_validation_datasets_counts.csv
@@ -170,13 +154,24 @@ data
 │   ├── tanzania_standard_gauge_railway.gpkg
 │   └── togo_rail.gpkg
 ├── road_topology
-│   ├── countries
 │   ├── edges.parquet
 │   ├── nodes.parquet
-│   ├── reference_counts.json
-│   └── shared_nodes.parquet
+│   ├── raw_edges.parquet
+│   └── raw_nodes.parquet
+├── roads
+│   ├── africa_roads_edges
+│   ├── africa_roads_nodes
+│   ├── road_edges_access.geoparquet
+│   ├── road_edges_core.geoparquet
+│   ├── road_edges_corridors.geoparquet
+│   ├── road_edges_selected.geoparquet
+│   ├── road_nodes_access.geoparquet
+│   ├── road_nodes_core.geoparquet
+│   ├── road_nodes_corridors.geoparquet
+│   └── road_nodes_selected.geoparquet
 └── zenodo
     └── next
+        ├── {dataset,(?:africa_roads_edges|africa_roads_nodes)}
         └── {filename,(?:africa_roads_network\.gpkg|africa_railways_network\.gpkg|africa_maritime_network\.gpkg|africa_iww_network\.gpkg|africa_airport_network\.gpkg|africa_multimodal\.gpkg|africa_airport_ourairport\.gpkg|africa_corridors_costs\.csv|africa_rails_costs\.csv|METADATA\.xlsx)}
 
 results
@@ -193,7 +188,8 @@ results
 ├── rail-connectivity-joins.csv
 ├── road-corridor-connectivity.json
 ├── road-corridor-legs.csv
-├── road-corridor-primary-routing.csv
+├── road-corridor-routing.csv
+├── road-layers.json
 └── {mode,railways|iww}-manual-edits.json
 
 figures
@@ -238,7 +234,6 @@ scripts
 │   ├── apply_manual_edits.py
 │   ├── build_metadata.py
 │   ├── corridors_costs.py
-│   ├── costs_columns.py
 │   ├── extract_suez.py
 │   ├── facility_access.py
 │   ├── heigit_check.py
@@ -246,8 +241,6 @@ scripts
 │   ├── iww_rivers.py
 │   ├── merge_heigit_data.py
 │   ├── multi_modal_edges_creation.py
-│   ├── osm_road_network.py
-│   ├── osm_road_references.py
 │   ├── osm_transport_areas.py
 │   ├── osm_waterways.py
 │   ├── ourairports_data_layer.py
@@ -255,13 +248,11 @@ scripts
 │   ├── ports_new_merge.py
 │   ├── rail_data_cleaning.py
 │   ├── rails_costs.py
-│   ├── road_connectivity.py
-│   ├── road_corridors_NS_corridor.py
-│   ├── road_corridors_primary_roads.py
-│   ├── road_country_cache.py
-│   ├── road_country_codes.py
-│   ├── road_processing.py
-│   ├── RoadAdjustments.py
+│   ├── road_core.py
+│   ├── road_corridors.py
+│   ├── road_layers.py
+│   ├── road_selection.py
+│   ├── road_topology_countries.py
 │   ├── roads_validation_comparison.py
 │   └── source_column.py
 └── stats
@@ -273,8 +264,9 @@ src
     ├── corridors.py
     ├── costs.py
     ├── iww.py
-    ├── osm.py
     ├── rail.py
+    ├── roadgraph.py
+    ├── roads.py
     └── utils.py
 
 tools

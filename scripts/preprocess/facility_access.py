@@ -30,7 +30,6 @@ from shapely.geometry import LineString, Point
 
 from aftdb.access import (
     ACCESS_PATH_LIMIT_M,
-    SparseGraph,
     access_roads,
     airport_anchor,
     match_airports,
@@ -40,6 +39,7 @@ from aftdb.access import (
 from aftdb.boundaries import BoundaryIndex, add_iso_code, assign_iso3, read_boundaries
 from aftdb.geo import GEOD, buffer_m, geodesic_distance
 from aftdb.io import read_layer, write_layer
+from aftdb.roadgraph import node_refs, read_edges, read_graph, read_nodes, read_rows
 
 NEAREST_ROAD_M = 3000.0
 
@@ -108,7 +108,8 @@ def recipe_anchors(ports, recipe, review_rows):
 @click.option("--port-recipe", required=True, type=click.Path(exists=True))
 @click.option("--road-edges", required=True, type=click.Path(exists=True))
 @click.option("--road-nodes", required=True, type=click.Path(exists=True))
-@click.option("--country-cache", required=True, type=click.Path(exists=True))
+@click.option("--topology-edges", required=True, type=click.Path(exists=True))
+@click.option("--topology-nodes", required=True, type=click.Path(exists=True))
 @click.option("--boundaries", required=True, type=click.Path(exists=True))
 @click.option("--output-airports", required=True, help="GeoPackage or {layer} GeoParquet template")
 @click.option("--output-road-edges", required=True, type=click.Path())
@@ -124,7 +125,8 @@ def main(
     port_recipe,
     road_edges,
     road_nodes,
-    country_cache,
+    topology_edges,
+    topology_nodes,
     boundaries,
     output_airports,
     output_road_edges,
@@ -133,12 +135,10 @@ def main(
     output_anchors,
     output_port_review,
 ):
-    cache = Path(country_cache)
     air, sea, river = read_facilities(airports, maritime, iww)
     areas = gpd.read_parquet(areas).to_crs(4326).reset_index(drop=True)
     selected_edges = gpd.read_parquet(road_edges)
     selected_nodes = gpd.read_parquet(road_nodes)
-    selected_ids = set(selected_nodes.id)
     review = []
 
     # 1-2. Match areas and anchors.
@@ -182,34 +182,41 @@ def main(
     country_index = BoundaryIndex(read_boundaries(boundaries))
     facilities["iso3"] = assign_iso3(facilities.point, country_index).iso3
 
-    # 3. Access roads and paths, one country topology at a time.
-    links, path_edges = [], {}
+    # 3. Access roads and paths. One search over the full topology finds,
+    # within ACCESS_PATH_LIMIT_M, the path from every road node to the
+    # selected network; access roads come from one country's edges at a time.
+    graph, table = read_graph(topology_edges, columns=())
+    del table
+    _, predecessors = graph.search(
+        graph.codes(node_refs(selected_nodes.id.to_numpy())), ACCESS_PATH_LIMIT_M
+    )
+    sources = np.zeros(graph.n, dtype=bool)
+    sources[graph.codes(node_refs(selected_nodes.id.to_numpy()))] = True
+    links, path_rows = [], {}
     node_tree = selected_nodes.sindex
     for iso3, group in facilities.groupby("iso3"):
-        country = cache / iso3
-        edges = graph = None
-        if country.exists() and group.osm_area.notna().any():
-            edges = gpd.read_parquet(country / "edges.parquet")
-            graph = SparseGraph(edges)
-            search = graph.nearest_sources(
-                [n for n in selected_ids if n in graph.vertex.index], ACCESS_PATH_LIMIT_M
+        edges = None
+        if group.osm_area.notna().any():
+            edges = read_edges(
+                topology_edges,
+                filters=[[("from_iso_a3", "=", iso3)], [("to_iso_a3", "=", iso3)]],
+                columns=["id", "from_id", "to_id", "osm_way_id", "geometry"],
             )
         for facility in group.itertuples():
             made = 0
-            if graph is not None and facility.osm_area is not None and search is not None:
-                distance, predecessors, _ = search
+            if edges is not None and len(edges) and facility.osm_area is not None:
                 roads = access_roads(facility.osm_area, facility.point, edges)
-                # Keep roads that reach the published network; prefer those
+                # Keep roads that reach the selected network; prefer those
                 # crossing the area boundary over those merely nearby.
-                codes = roads.node.map(graph.vertex)
-                reachable = codes.notna() & codes.map(
-                    lambda c: c == c and bool(np.isfinite(distance[int(c)]))
+                codes = graph.codes(node_refs(roads.node.to_numpy())) if len(roads) else np.array([], int)
+                reachable = (codes >= 0) & (
+                    sources[np.maximum(codes, 0)] | (predecessors[np.maximum(codes, 0)] >= 0)
                 )
-                roads = preferred_access(roads[reachable.astype(bool)])
-                for road in roads.itertuples():
-                    path = graph.path_edges(predecessors, road.node)
-                    for edge in path:
-                        path_edges.setdefault(edge, set()).add(facility.id)
+                roads = preferred_access(roads[reachable])
+                codes = graph.codes(node_refs(roads.node.to_numpy())) if len(roads) else []
+                for road, code in zip(roads.itertuples(), codes):
+                    for row in graph.path_rows(predecessors, code):
+                        path_rows.setdefault(int(row), set()).add(facility.id)
                     end = Point(road.node_point)
                     links.append(
                         {"from_id": facility.id, "to_id": road.node,
@@ -221,7 +228,7 @@ def main(
                     )
                     made += 1
             if made == 0:
-                # Nearest published road node within 3 km of the anchor.
+                # Nearest selected road node within 3 km of the anchor.
                 zone = buffer_m(facility.point, NEAREST_ROAD_M)
                 near = selected_nodes.iloc[node_tree.query(zone, predicate="intersects")]
                 if len(near):
@@ -235,6 +242,7 @@ def main(
                              "geometry": LineString([facility.point, node.geometry])}
                         )
         print(f"{iso3}: {len(group)} facilities", flush=True)
+    del graph, predecessors
 
     links = gpd.GeoDataFrame(links, geometry="geometry", crs=4326)
     links["length_m"] = links.geometry.map(GEOD.geometry_length).round(2)
@@ -242,45 +250,32 @@ def main(
     iso = facilities.set_index("id").iso3
     links["from_iso3"] = links.from_id.map(iso)
 
-    # Add access paths to the published road network.
+    # Add the access paths to the selected road network.
+    path_edges = read_rows(topology_edges, list(path_rows))
+    path_edges["access_for"] = [
+        "/".join(sorted(path_rows[row])) for row in sorted(path_rows)
+    ]
+    access_for = path_edges.set_index("id").access_for
     selected_ids = set(selected_edges.id)
-    new = {e for e in path_edges if e not in selected_ids}
-    additions = []
-    added_nodes = []
-    if new:
-        for iso3 in sorted(set(facilities.iso3)):
-            if not (cache / iso3).exists():
-                continue
-            part = gpd.read_parquet(
-                cache / iso3 / "edges.parquet", filters=[("id", "in", list(new))]
-            )
-            if len(part):
-                additions.append(part)
-                ends = list(set(part.from_id) | set(part.to_id))
-                added_nodes.append(
-                    gpd.read_parquet(
-                        cache / iso3 / "nodes.parquet", filters=[("id", "in", ends)]
-                    )
-                )
-    road_edges_out = selected_edges.copy()
-    if additions:
-        additions = pd.concat(additions, ignore_index=True).drop_duplicates("id")
+    additions = path_edges[~path_edges.id.isin(selected_ids)]
+    road_edges_out = selected_edges
+    if len(additions):
         road_edges_out = gpd.GeoDataFrame(
             pd.concat(
-                [road_edges_out, additions[[c for c in road_edges_out.columns if c in additions]]],
-                ignore_index=True,
+                [selected_edges, additions[selected_edges.columns]], ignore_index=True
             ),
             geometry="geometry",
             crs=selected_edges.crs,
         )
+        ends = set(additions.from_id) | set(additions.to_id)
+        added_nodes = read_nodes(topology_nodes, ids=ends - set(selected_nodes.id))
         selected_nodes = gpd.GeoDataFrame(
-            pd.concat([selected_nodes] + added_nodes, ignore_index=True).drop_duplicates("id"),
+            pd.concat([selected_nodes, added_nodes], ignore_index=True),
             geometry="geometry",
             crs=selected_nodes.crs,
         )
-    road_edges_out["access_for"] = road_edges_out.id.map(
-        pd.Series({e: "/".join(sorted(f)) for e, f in path_edges.items()}, dtype=object)
-    )
+    road_edges_out["access_for"] = road_edges_out.id.map(access_for)
+    new = additions.id
     road_iso = selected_nodes.set_index("id").iso_a3
     links["to_iso3"] = links.to_id.map(road_iso)
     road_edges_out.to_parquet(output_road_edges)

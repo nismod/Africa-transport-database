@@ -41,8 +41,8 @@ def main(
     global_boundaries = gpd.read_file(boundaries)
     countries = list(
         set(
-            database_lines["from_iso_a3"].values.tolist()
-            + database_lines["to_iso_a3"].values.tolist()
+            database_lines["from_iso3"].values.tolist()
+            + database_lines["to_iso3"].values.tolist()
         )
     )
     global_boundaries = global_boundaries[global_boundaries["ISO_A3"].isin(countries)]
@@ -77,8 +77,8 @@ def main(
                     heigit_clipped_df.append(hf)
         # Clip the database road based on the identification of border roads
         b_df = database_lines[
-            (database_lines["from_iso_a3"] == country)
-            | (database_lines["to_iso_a3"] == country)
+            (database_lines["from_iso3"] == country)
+            | (database_lines["to_iso3"] == country)
         ]
         b_df["country_iso_a3"] = country
         database_clipped_df.append(b_df[b_df["border_road"] == 0])

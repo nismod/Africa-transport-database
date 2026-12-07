@@ -281,24 +281,6 @@ rule filter_osm_roads:
         """
 
 
-rule osm_road_references:
-    """Cache shared OSM references independently of geometry conversion."""
-    input:
-        script=f"{PREPROCESS}/osm_road_references.py",
-        helper="src/aftdb/osm.py",
-        pbf=f"{INCOMING}/osm/africa-roads-{OSM_SNAPSHOT}.osm.pbf",
-    output:
-        references=f"{DATA}/road_topology/shared_nodes.parquet",
-        info=f"{DATA}/road_topology/reference_counts.json",
-    resources:
-        mem_mb=64000,
-    shell:
-        """
-        python -u {input.script:q} --pbf {input.pbf:q} \
-            --output-references {output.references:q} --output-info {output.info:q}
-        """
-
-
 rule africa_boundaries:
     """Country boundaries for ISO3 attribution, shared by every mode."""
     input:
@@ -316,106 +298,89 @@ rule africa_boundaries:
         """
 
 
-rule osm_road_network:
-    """Build the initial road topology from the configured OSM snapshot."""
+# The C++ topology tool is built outside Snakemake: tools/road_topology/README.md.
+ROAD_TOPOLOGY_BIN = config.get("road_topology_bin", "tools/road_topology/build/road_topology")
+
+
+def road_topology_bin(wildcards):
+    if not Path(ROAD_TOPOLOGY_BIN).is_file():
+        raise WorkflowError(
+            f"The road topology tool {ROAD_TOPOLOGY_BIN} is not built. Build it as "
+            "described in tools/road_topology/README.md, or set road_topology_bin "
+            "in config.json."
+        )
+    return ROAD_TOPOLOGY_BIN
+
+
+rule road_topology:
+    """Build the routable road topology: every road way cut at shared nodes.
+
+    tools/road_topology writes edges and nodes; road_topology_countries.py adds
+    ISO3 codes (aftdb.boundaries.assign_iso3) and sorts both by country, so
+    later steps read one or a few countries with Parquet filters.
+    """
     input:
-        script=f"{PREPROCESS}/osm_road_network.py",
-        helper="src/aftdb/osm.py",
-        references=f"{DATA}/road_topology/shared_nodes.parquet",
+        tool=road_topology_bin,
+        script=f"{PREPROCESS}/road_topology_countries.py",
         pbf=f"{INCOMING}/osm/africa-roads-{OSM_SNAPSHOT}.osm.pbf",
         countries=AFRICA_ADM0,
     output:
-        edges=temp(f"{INCOMING}/africa_roads/edges_with_topology.gpq"),
-        nodes=temp(f"{INCOMING}/africa_roads/nodes_with_topology.gpq"),
-    threads: 8
+        raw_edges=temp(f"{DATA}/road_topology/raw_edges.parquet"),
+        raw_nodes=temp(f"{DATA}/road_topology/raw_nodes.parquet"),
+        edges=f"{DATA}/road_topology/edges.parquet",
+        nodes=f"{DATA}/road_topology/nodes.parquet",
     resources:
-        mem_mb=32000,
+        mem_mb=40000,
     shell:
         """
-        RAYON_NUM_THREADS=1 python {input.script:q} --pbf {input.pbf:q} --countries {input.countries:q} \
-            --references {input.references:q} --processes {threads} \
+        {input.tool:q} {input.pbf:q} {output.raw_edges:q} {output.raw_nodes:q}
+        python {input.script:q} --edges {output.raw_edges:q} --nodes {output.raw_nodes:q} \
+            --countries {input.countries:q} \
             --output-edges {output.edges:q} --output-nodes {output.nodes:q}
         """
 
 
-rule road_country_codes:
-    """Normalize administrative country labels before connecting transport modes."""
+ROAD_TOPOLOGY_EDGES = f"{DATA}/road_topology/edges.parquet"
+ROAD_TOPOLOGY_NODES = f"{DATA}/road_topology/nodes.parquet"
+ROADS_SELECTED = f"{DATA}/roads/road_{{layer}}_selected.geoparquet"
+ROADS_ACCESS = f"{DATA}/roads/road_{{layer}}_access.geoparquet"
+ROADS_CORRIDORS = f"{DATA}/roads/road_{{layer}}_corridors.geoparquet"
+ROADS_CORE = f"{DATA}/roads/road_{{layer}}_core.geoparquet"
+CORRIDOR_WORKBOOKS = [
+    f"{PREPARATION}/corridors/{name}.xlsx"
+    for name in ("road_corridors", "Lobito_corridor", "MDG_corridor", "NS_corridor",
+                 "TA_corridor", "TSH_corridor")
+]
+
+
+rule road_selection:
+    """Select the core road network: main roads, the island full networks and
+    the paths connecting cities, ports, airports and stations to them."""
     input:
-        script=f"{PREPROCESS}/road_country_codes.py",
-        edges=f"{INCOMING}/africa_roads/edges_with_topology.gpq",
-        nodes=f"{INCOMING}/africa_roads/nodes_with_topology.gpq",
-    output:
-        edges=f"{DATA}/road_topology/edges.parquet",
-        nodes=f"{DATA}/road_topology/nodes.parquet",
-    resources:
-        mem_mb=2000,
-    shell:
-        """
-        python {input.script:q} --edges {input.edges:q} --nodes {input.nodes:q} \
-            --output-edges {output.edges:q} --output-nodes {output.nodes:q}
-        """
-
-
-rule road_country_cache:
-    """Create bounded-size country inputs for road connectivity processing."""
-    input:
-        script=f"{PREPROCESS}/road_country_cache.py",
-        edges=f"{DATA}/road_topology/edges.parquet",
-        nodes=f"{DATA}/road_topology/nodes.parquet",
-    output:
-        cache=directory(f"{DATA}/road_topology/countries"),
-    resources:
-        mem_mb=20000,
-    shell:
-        """
-        python {input.script:q} --edges {input.edges:q} --nodes {input.nodes:q} \
-            --output-directory {output.cache:q}
-        """
-
-
-rule road_connectivity:
-    """Connect points of interest to the OSM road network (README step 1-5).
-
-    NOTE: This is the rule that creates the filtered out road network from the
-    open-GIRA extract. Maybe we do not need this and it is better to just
-    retain the big network. Check inputs - are we creating multimodal edges
-    here or just ensuring the road network retains edges to route to other
-    points of interest. May be a general task to extract?
-    """
-    input:
-        utils="src/aftdb/utils.py",
-        script=f"{PREPROCESS}/road_connectivity.py",
+        script=f"{PREPROCESS}/road_selection.py",
+        helper="src/aftdb/roadgraph.py",
+        edges=ROAD_TOPOLOGY_EDGES,
+        nodes=ROAD_TOPOLOGY_NODES,
+        scope=AFRICA_SCOPE,
         population=f"{PREPARATION}/admin_boundaries/un_pop_df.gpkg",
         **layer_files(AIRPORT_IATA, "airports_"),
         **layer_files(MARITIME_AFRICA_PORTWATCH, "maritime_"),
         iww=f"{DATA}/infrastructure/africa_iww_network.gpkg",
         railways=f"{DATA}/infrastructure/africa_railways_network.gpkg",
-        road_edges=f"{DATA}/road_topology/edges.parquet",
-        road_nodes=f"{DATA}/road_topology/nodes.parquet",
-        country_cache=f"{DATA}/road_topology/countries",
     output:
-        nodes=f"{DATA}/infrastructure/africa_roads_nodes.geoparquet",
-        edges=f"{DATA}/infrastructure/africa_roads_edges.geoparquet",
-        main_roads=f"{INCOMING}/africa_roads/africa_main_roads.gpkg",
+        **layer_files(ROADS_SELECTED),
     resources:
-        mem_mb=48000,
+        mem_mb=40000,
     params:
         airports=layer_template(AIRPORT_IATA),
         maritime=layer_template(MARITIME_AFRICA_PORTWATCH),
     shell:
         """
-        python "{input.script}" \
-            --population "{input.population}" \
-            --airports "{params.airports}" \
-            --maritime "{params.maritime}" \
-            --iww "{input.iww}" \
-            --railways "{input.railways}" \
-            --road-edges "{input.road_edges}" \
-            --road-nodes "{input.road_nodes}" \
-            --road-country-cache "{input.country_cache}" \
-            --output-nodes "{output.nodes}" \
-            --output-edges "{output.edges}" \
-            --output-main-roads "{output.main_roads}"
+        python {input.script:q} --edges {input.edges:q} --nodes {input.nodes:q} \
+            --scope {input.scope:q} --population {input.population:q} \
+            --airports "{params.airports}" --maritime "{params.maritime}" \
+            --iww {input.iww:q} --railways {input.railways:q} \
+            --output-edges {output.edges:q} --output-nodes {output.nodes:q}
         """
 
 
@@ -433,19 +398,19 @@ rule facility_access:
         iww=f"{DATA}/infrastructure/africa_iww_network.gpkg",
         areas=f"{DATA}/osm/africa_transport_areas.geoparquet",
         port_recipe="manual_edits/port_access_points.json",
-        road_edges=f"{DATA}/infrastructure/africa_roads_edges.geoparquet",
-        road_nodes=f"{DATA}/infrastructure/africa_roads_nodes.geoparquet",
-        country_cache=f"{DATA}/road_topology/countries",
+        helper_graph="src/aftdb/roadgraph.py",
+        **layer_files(ROADS_SELECTED, "road_"),
+        topology_edges=ROAD_TOPOLOGY_EDGES,
+        topology_nodes=ROAD_TOPOLOGY_NODES,
         boundaries=AFRICA_ADM0,
     output:
         **layer_files(AIRPORT_ANCHORED, "airports_"),
-        road_edges=f"{DATA}/infrastructure/africa_roads_edges_access.geoparquet",
-        road_nodes=f"{DATA}/infrastructure/africa_roads_nodes_access.geoparquet",
+        **layer_files(ROADS_ACCESS, "road_"),
         links=f"{DATA}/infrastructure/africa_facility_access_links.gpkg",
         anchors=f"{RESULTS}/facility-anchors.csv",
         review=f"{RESULTS}/port-anchor-review.csv",
     resources:
-        mem_mb=32000,
+        mem_mb=40000,
     params:
         airports=layer_template(AIRPORT_IATA),
         maritime=layer_template(MARITIME_AFRICA_PORTWATCH),
@@ -455,7 +420,8 @@ rule facility_access:
         python {input.script:q} --airports "{params.airports}" --maritime "{params.maritime}" \
             --iww {input.iww:q} --areas {input.areas:q} --port-recipe {input.port_recipe:q} \
             --road-edges {input.road_edges:q} --road-nodes {input.road_nodes:q} \
-            --country-cache {input.country_cache:q} --boundaries {input.boundaries:q} \
+            --topology-edges {input.topology_edges:q} --topology-nodes {input.topology_nodes:q} \
+            --boundaries {input.boundaries:q} \
             --output-airports "{params.output_airports}" \
             --output-road-edges {output.road_edges:q} --output-road-nodes {output.road_nodes:q} \
             --output-links {output.links:q} --output-anchors {output.anchors:q} \
@@ -463,162 +429,87 @@ rule facility_access:
         """
 
 
-rule road_corridors_primary_roads:
-    """Route the named road corridors on the full topology and merge the routes.
-
-    NOTE: simplify this and following rules to add corridor names based
-    on shortest-paths over start and end points.
-    """
+rule road_corridors:
+    """Route the named road corridors (all six workbooks) on the full topology
+    and add the routes to the road network."""
     input:
-        utils="src/aftdb/utils.py",
-        script=f"{PREPROCESS}/road_corridors_primary_roads.py",
+        script=f"{PREPROCESS}/road_corridors.py",
         helper="src/aftdb/corridors.py",
-        road_edges=f"{DATA}/infrastructure/africa_roads_edges_access.geoparquet",
-        road_nodes=f"{DATA}/infrastructure/africa_roads_nodes_access.geoparquet",
-        corridors=f"{PREPARATION}/corridors/road_corridors.xlsx",
-        country_cache=f"{DATA}/road_topology/countries",
+        helper_graph="src/aftdb/roadgraph.py",
+        **layer_files(ROADS_ACCESS, "road_"),
+        topology_edges=ROAD_TOPOLOGY_EDGES,
+        topology_nodes=ROAD_TOPOLOGY_NODES,
+        workbooks=CORRIDOR_WORKBOOKS,
         boundaries=AFRICA_ADM0,
         authored_edits="manual_edits/authored_edits.json",
     output:
-        nodes=f"{DATA}/infrastructure/africa_roads_nodes_withcorridors.geoparquet",
-        edges=f"{DATA}/infrastructure/africa_roads_edges_withcorridors.geoparquet",
-        legs=f"{RESULTS}/road-corridor-primary-routing.csv",
+        **layer_files(ROADS_CORRIDORS, "road_"),
+        legs=f"{RESULTS}/road-corridor-routing.csv",
+    resources:
+        mem_mb=40000,
+    params:
+        workbooks=lambda wildcards, input: " ".join(f"--workbook {w!r}" for w in input.workbooks),
+    shell:
+        """
+        python {input.script:q} --road-edges {input.road_edges:q} --road-nodes {input.road_nodes:q} \
+            --topology-edges {input.topology_edges:q} --topology-nodes {input.topology_nodes:q} \
+            {params.workbooks} --boundaries {input.boundaries:q} \
+            --authored-edits {input.authored_edits:q} \
+            --output-edges {output.road_edges:q} --output-nodes {output.road_nodes:q} \
+            --output-legs {output.legs:q}
+        """
+
+
+rule road_core:
+    """Finish the core road network: published columns, components and costs."""
+    input:
+        script=f"{PREPROCESS}/road_core.py",
+        helper="src/aftdb/costs.py",
+        schema="src/aftdb/roads.py",
+        **layer_files(ROADS_CORRIDORS, "road_"),
+        costs=f"{PREPARATION}/costs/Roads_Costs.xlsx",
+        parameters="cost_parameters.json",
+    output:
+        **layer_files(ROADS_CORE, "road_"),
+    params:
+        osm_snapshot=OSM_SNAPSHOT,
     resources:
         mem_mb=24000,
     shell:
         """
-        python "{input.script}" \
-            --road-edges "{input.road_edges}" \
-            --road-nodes "{input.road_nodes}" \
-            --corridors "{input.corridors}" \
-            --country-cache "{input.country_cache}" \
-            --boundaries "{input.boundaries}" \
-            --authored-edits "{input.authored_edits}" \
-            --output-nodes "{output.nodes}" \
-            --output-edges "{output.edges}" \
-            --output-legs "{output.legs}"
+        python {input.script:q} --edges {input.road_edges:q} --nodes {input.road_nodes:q} \
+            --costs {input.costs:q} --parameters {input.parameters:q} \
+            --osm-snapshot {params.osm_snapshot} \
+            --output-edges {output.road_edges:q} --output-nodes {output.road_nodes:q}
         """
 
 
-CORRIDOR_COUNTRIES = {
-    "Lobito": ["AGO", "COD", "ZMB"],
-    "TA": ["TUN", "DZA"],
-    "TSH": ["NGA", "NER", "TCD"],
-    "NS": ["ZMB", "MWI"],
-    "MDG": ["MDG"],
-}
-
-
-rule road_corridors_ns_corridor:
-    """Generate each supplementary corridor from its source waypoints."""
+rule road_layers:
+    """Write the core and minor road layers (GeoParquet, partitioned on
+    ``layer``) and the core network as the v3 GeoPackage; check that core and
+    minor are disjoint and together the whole topology."""
     input:
-        utils="src/aftdb/utils.py",
-        script=f"{PREPROCESS}/road_corridors_NS_corridor.py",
-        road_edges=f"{DATA}/road_topology/edges.parquet",
-        road_nodes=f"{DATA}/road_topology/nodes.parquet",
-        corridor=f"{PREPARATION}/corridors/{{corridor}}_corridor.xlsx",
+        script=f"{PREPROCESS}/road_layers.py",
+        schema="src/aftdb/roads.py",
+        **layer_files(ROADS_CORE, "core_"),
+        topology_edges=ROAD_TOPOLOGY_EDGES,
+        topology_nodes=ROAD_TOPOLOGY_NODES,
     output:
-        nodes=f"{DATA}/infrastructure/africa_roads_nodes_PROVA_{{corridor}}_corridor.geoparquet",
-        edges=f"{DATA}/infrastructure/africa_roads_edges_PROVA_{{corridor}}_corridor.geoparquet",
-    wildcard_constraints:
-        corridor="Lobito|TA|TSH|NS|MDG",
+        edges=directory(f"{DATA}/roads/africa_roads_edges"),
+        nodes=directory(f"{DATA}/roads/africa_roads_nodes"),
+        network=f"{DATA}/infrastructure/africa_roads_network_withsources.gpkg",
+        report=f"{RESULTS}/road-layers.json",
     params:
-        countries=lambda wildcards: " ".join(
-            "--country " + code for code in CORRIDOR_COUNTRIES[wildcards.corridor]
-        ),
+        osm_snapshot=OSM_SNAPSHOT,
     resources:
-        mem_mb=8000,
+        mem_mb=32000,
     shell:
         """
-        python {input.script:q} --road-edges {input.road_edges:q} \
-            --road-nodes {input.road_nodes:q} --corridor {input.corridor:q} \
-            {params.countries} --output-nodes {output.nodes:q} \
-            --output-edges {output.edges:q}
-        """
-
-
-rule road_adjustments:
-    """Merge corridor extracts, preserving the network before column cleanup."""
-    input:
-        utils="src/aftdb/utils.py",
-        script=f"{PREPROCESS}/RoadAdjustments.py",
-        lobito_edges=f"{DATA}/infrastructure/africa_roads_edges_PROVA_Lobito_corridor.geoparquet",
-        ta_edges=f"{DATA}/infrastructure/africa_roads_edges_PROVA_TA_corridor.geoparquet",
-        tsh_edges=f"{DATA}/infrastructure/africa_roads_edges_PROVA_TSH_corridor.geoparquet",
-        ns_edges=f"{DATA}/infrastructure/africa_roads_edges_PROVA_NS_corridor.geoparquet",
-        mdg_edges=f"{DATA}/infrastructure/africa_roads_edges_PROVA_MDG_corridor.geoparquet",
-        road_edges=f"{DATA}/infrastructure/africa_roads_edges_withcorridors.geoparquet",
-        road_nodes=f"{DATA}/infrastructure/africa_roads_nodes_withcorridors.geoparquet",
-        original_nodes=f"{DATA}/road_topology/nodes.parquet",
-    output:
-        nodes=f"{DATA}/infrastructure/africa_roads_nodes_FINAL.geoparquet",
-        edges=f"{DATA}/infrastructure/africa_roads_edges_FINAL.geoparquet",
-        network=f"{DATA}/infrastructure/africa_roads_network_adjusted.gpkg",
-    resources:
-        mem_mb=16000,
-    shell:
-        """
-        python "{input.script}" \
-            --lobito-edges "{input.lobito_edges}" \
-            --ta-edges "{input.ta_edges}" \
-            --tsh-edges "{input.tsh_edges}" \
-            --ns-edges "{input.ns_edges}" \
-            --mdg-edges "{input.mdg_edges}" \
-            --road-edges "{input.road_edges}" \
-            --road-nodes "{input.road_nodes}" \
-            --additional-road-nodes "{input.original_nodes}" \
-            --output-nodes "{output.nodes}" \
-            --output-edges "{output.edges}" \
-            --output-network "{output.network}"
-        """
-
-
-rule costs_columns:
-    """Tidy road columns into separate intermediate files."""
-    input:
-        script=f"{PREPROCESS}/costs_columns.py",
-        nodes=f"{DATA}/infrastructure/africa_roads_nodes_FINAL.geoparquet",
-        edges=f"{DATA}/infrastructure/africa_roads_edges_FINAL.geoparquet",
-    output:
-        nodes=f"{DATA}/infrastructure/africa_roads_nodes_cleaned.geoparquet",
-        edges=f"{DATA}/infrastructure/africa_roads_edges_cleaned.geoparquet",
-        network=f"{DATA}/infrastructure/africa_roads_network_cleaned.gpkg",
-    resources:
-        mem_mb=16000,
-    shell:
-        """
-        python "{input.script}" \
-            --nodes "{input.nodes}" \
-            --edges "{input.edges}" \
-            --output-nodes "{output.nodes}" \
-            --output-edges "{output.edges}" \
-            --output-network "{output.network}"
-        """
-
-
-rule road_processing:
-    """Infer paved status, surface material and asset type; price each road edge."""
-    input:
-        script=f"{PREPROCESS}/road_processing.py",
-        helper="src/aftdb/costs.py",
-        edges=f"{DATA}/infrastructure/africa_roads_edges_cleaned.geoparquet",
-        nodes=f"{DATA}/infrastructure/africa_roads_nodes_cleaned.geoparquet",
-        costs=f"{PREPARATION}/costs/Roads_Costs.xlsx",
-        parameters="cost_parameters.json",
-    output:
-        edges=f"{DATA}/infrastructure/africa_roads_edges_FINAL_last.geoparquet",
-        network=f"{DATA}/infrastructure/africa_roads_network.gpkg",
-    resources:
-        mem_mb=16000,
-    shell:
-        """
-        python "{input.script}" \
-            --nodes "{input.nodes}" \
-            --edges "{input.edges}" \
-            --costs "{input.costs}" \
-            --parameters "{input.parameters}" \
-            --output-edges "{output.edges}" \
-            --output-network "{output.network}"
+        python {input.script:q} --core-edges {input.core_edges:q} --core-nodes {input.core_nodes:q} \
+            --topology-edges {input.topology_edges:q} --topology-nodes {input.topology_nodes:q} \
+            --osm-snapshot {params.osm_snapshot} \
+            --output-edges-dataset {output.edges:q} --output-nodes-dataset {output.nodes:q} \
+            --output-network {output.network:q} --output-report {output.report:q}
         """
 
 
@@ -628,19 +519,15 @@ rule corridors_costs:
         script=f"{PREPROCESS}/corridors_costs.py",
         helper="src/aftdb/costs.py",
         parameters="cost_parameters.json",
-        road_network=f"{DATA}/infrastructure/africa_roads_network.gpkg",
+        road_edges=ROADS_CORE.format(layer="edges"),
         costs=f"{PREPARATION}/costs/Roads_Costs.xlsx",
     output:
-        merged_costs=f"{DATA}/infrastructure/merged_costs_data.csv",
         corridor_costs=f"{DATA}/infrastructure/africa_corridors_costs.csv",
     shell:
         """
-        python "{input.script}" \
-            --road-network "{input.road_network}" \
-            --parameters "{input.parameters}" \
-            --costs "{input.costs}" \
-            --output-merged-costs "{output.merged_costs}" \
-            --output-corridor-costs "{output.corridor_costs}"
+        python {input.script:q} --road-edges {input.road_edges:q} \
+            --parameters {input.parameters:q} --costs {input.costs:q} \
+            --output-corridor-costs {output.corridor_costs:q}
         """
 
 
@@ -795,7 +682,7 @@ rule multi_modal_edges_creation:
         **layer_files(MARITIME_AFRICA_PORTWATCH, "maritime_"),
         iww=f"{DATA}/infrastructure/africa_iww_network.gpkg",
         railways=f"{DATA}/infrastructure/africa_railways_network.gpkg",
-        road_nodes=f"{DATA}/infrastructure/africa_roads_nodes_FINAL.geoparquet",
+        road_nodes=ROADS_CORE.format(layer="nodes"),
         access_links=f"{DATA}/infrastructure/africa_facility_access_links.gpkg",
     output:
         **layer_files(MULTIMODAL_LINKS, layers=("edges",)),
@@ -824,38 +711,32 @@ rule source_column:
         **layer_files(MARITIME_AFRICA_PORTWATCH, "maritime_"),
         **layer_files(AIRPORT_ANCHORED, "airports_"),
         **layer_files(MULTIMODAL_LINKS, "multimodal_", layers=("edges",)),
-        roads=f"{DATA}/infrastructure/africa_roads_network.gpkg",
         railways=f"{DATA}/infrastructure/africa_railways_network.gpkg",
         iww=f"{DATA}/infrastructure/africa_iww_network.gpkg",
     output:
         maritime=f"{DATA}/infrastructure/africa_maritime_network_withsources.gpkg",
         airports=f"{DATA}/infrastructure/africa_airport_network_withsources.gpkg",
         multimodal=f"{DATA}/infrastructure/africa_multimodal_withsources.gpkg",
-        roads=f"{DATA}/infrastructure/africa_roads_network_withsources.gpkg",
         railways=f"{DATA}/infrastructure/africa_railways_network_withsources.gpkg",
         iww=f"{DATA}/infrastructure/africa_iww_network_withsources.gpkg",
     params:
         maritime=layer_template(MARITIME_AFRICA_PORTWATCH),
         airports=layer_template(AIRPORT_ANCHORED),
         multimodal=layer_template(MULTIMODAL_LINKS),
-        osm_snapshot=OSM_SNAPSHOT,
     resources:
         mem_mb=24000,
     shell:
         """
         python "{input.script}" \
-            --osm-snapshot "{params.osm_snapshot}" \
             --legacy-edits {input.edits:q} \
             --maritime "{params.maritime}" \
             --airports "{params.airports}" \
             --multimodal "{params.multimodal}" \
-            --roads "{input.roads}" \
             --railways "{input.railways}" \
             --iww "{input.iww}" \
             --output-maritime "{output.maritime}" \
             --output-airports "{output.airports}" \
             --output-multimodal "{output.multimodal}" \
-            --output-roads "{output.roads}" \
             --output-railways "{output.railways}" \
             --output-iww "{output.iww}"
         """

@@ -1,4 +1,4 @@
-"""Unit checks for facility access (aftdb.access) and corridor routing helpers."""
+"""Unit checks for facility access (aftdb.access) and corridor helpers."""
 
 import unittest
 
@@ -7,13 +7,12 @@ import pandas as pd
 from shapely.geometry import LineString, Point, box
 
 from aftdb.access import (
-    SparseGraph,
     access_roads,
     match_airports,
     match_areas,
     preferred_access,
 )
-from aftdb.corridors import exclude_rows, route_legs
+from aftdb.corridors import exclude_rows
 
 
 class AccessTests(unittest.TestCase):
@@ -60,21 +59,6 @@ class AccessTests(unittest.TestCase):
         )
         self.assertTrue(access_roads(self.area, Point(0, 0), edges).empty)
 
-    def test_sparse_graph_paths_from_nearest_source(self):
-        edges = pd.DataFrame(
-            {
-                "id": ["e1", "e2", "e3"],
-                "from_id": ["x", "y", "z"],
-                "to_id": ["y", "z", "w"],
-                "length_m": [10.0, 10.0, 10.0],
-            }
-        )
-        graph = SparseGraph(edges)
-        distance, predecessors, _ = graph.nearest_sources(["w"], limit=100)
-        self.assertEqual(graph.path_edges(predecessors, "x"), ["e1", "e2", "e3"])
-        distance, _, _ = graph.nearest_sources(["w"], limit=15)
-        self.assertFalse(distance[graph.vertex["x"]] < float("inf"))
-
     def test_airport_matching_prefers_the_iata_tag(self):
         areas = gpd.GeoDataFrame(
             {"osm_id": ["w1", "w2"], "kind": ["aerodrome", "aerodrome"],
@@ -104,16 +88,6 @@ class AccessTests(unittest.TestCase):
 
 
 class CorridorTests(unittest.TestCase):
-    def test_route_legs_takes_the_cheapest_path_within_the_limit(self):
-        edges = pd.DataFrame(
-            {"id": ["a", "b", "c", "d"], "from_id": ["1", "2", "1", "3"],
-             "to_id": ["2", "3", "3", "4"], "cost": [1.0, 1.0, 5.0, 1.0]}
-        )
-        self.assertEqual(
-            route_legs(edges, [("1", "4"), ("1", "9")], [10, 10]), [["a", "b", "d"], []]
-        )
-        self.assertEqual(route_legs(edges, [("1", "4")], [2]), [[]])
-
     def test_row_exclusions_are_guarded(self):
         waypoints = pd.DataFrame(
             {"corridor_name": ["C", "C"], "start_location": ["A", "B"],

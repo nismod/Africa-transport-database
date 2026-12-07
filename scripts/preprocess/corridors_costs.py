@@ -5,23 +5,24 @@ several corridors is counted once in each.
 """
 
 import click
-import geopandas as gpd
 import pandas as pd
 
 from aftdb.costs import cost_columns, cost_groups, load_parameters, road_costs
 
 
 @click.command()
-@click.option("--road-network", required=True, type=click.Path(exists=True))
+@click.option("--road-edges", required=True, type=click.Path(exists=True))
 @click.option("--costs", required=True, type=click.Path(exists=True))
 @click.option("--parameters", required=True, type=click.Path(exists=True))
-@click.option("--output-merged-costs", required=True, type=click.Path())
 @click.option("--output-corridor-costs", required=True, type=click.Path())
-def main(road_network, costs, parameters, output_merged_costs, output_corridor_costs):
+def main(road_edges, costs, parameters, output_corridor_costs):
     """Estimate replacement, upgrade and maintenance costs per road corridor"""
     parameters = load_parameters(parameters)
     sheets = pd.read_excel(costs, sheet_name=None)
-    edges = gpd.read_file(road_network, layer="edges", ignore_geometry=True)
+    edges = pd.read_parquet(
+        road_edges,
+        columns=["corridor_name", "length_m", "asset_type", "tag_highway", "lanes", "paved"],
+    )
     edges = edges[~edges["corridor_name"].isna()]
     edges = cost_groups(edges)
     edges["corridor_name"] = edges["corridor_name"].str.split("/")
@@ -32,7 +33,6 @@ def main(road_network, costs, parameters, output_merged_costs, output_corridor_c
         .reset_index()
     )
     priced = road_costs(grouped, sheets, parameters)
-    priced.to_csv(output_merged_costs, index=False)
     columns = cost_columns(["replacement", "upgrade", "maintenance"])
     corridors = (
         priced.groupby("corridor_name")[["length_km"] + columns].sum().reset_index()

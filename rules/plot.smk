@@ -107,7 +107,7 @@ rule plot_roads_typology:
     """Map the road network coloured by highway typology."""
     input:
         script=f"{PLOT}/africa_maps_roads.py",
-        road_edges=f"{DATA}/infrastructure/africa_roads_edges.geoparquet",
+        road_edges=ROADS_CORE.format(layer="edges"),
         countries=BASEMAP_COUNTRIES,
         lakes=BASEMAP_LAKES,
     output:
@@ -126,7 +126,7 @@ rule plot_roads_corridors:
     """Map the road network coloured by development corridor."""
     input:
         script=f"{PLOT}/africa_maps_roads_corridors.py",
-        road_edges=f"{DATA}/infrastructure/africa_roads_edges.geoparquet",
+        road_edges=ROADS_CORE.format(layer="edges"),
         countries=BASEMAP_COUNTRIES,
         lakes=BASEMAP_LAKES,
     output:
@@ -167,7 +167,7 @@ rule plot_roads_histogram:
     """Stacked bar chart of road length by corridor and typology."""
     input:
         script=f"{PLOT}/africa_hist_roads.py",
-        road_edges=f"{DATA}/infrastructure/africa_roads_edges.geoparquet",
+        road_edges=ROADS_CORE.format(layer="edges"),
     output:
         figure=f"{FIGURES}/roads_hist_cap2_grid.png",
     shell:
@@ -189,7 +189,7 @@ rule maps_graphs_transport:
     """
     input:
         script=f"{MAPS_AND_STATS}/graphs_transport.py",
-        road_edges=f"{DATA}/infrastructure/africa_roads_edges.geoparquet",
+        road_edges=ROADS_CORE.format(layer="edges"),
         countries=BASEMAP_COUNTRIES,
         lakes=BASEMAP_LAKES,
         ccg_countries=COUNTRY_CODES,

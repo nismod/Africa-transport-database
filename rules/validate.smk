@@ -30,7 +30,7 @@ rule heigit_check:
     """
     input:
         script=f"{PREPROCESS}/heigit_check.py",
-        database_lines=f"{DATA}/infrastructure/africa_roads_edges.geoparquet",
+        database_lines=ROADS_CORE.format(layer="edges"),
         heigit_lines=f"{DATA}/infrastructure/validation_file_merge.geoparquet",
         boundaries=f"{DATA}/admin_boundaries/gadm36_levels_gpkg/gadm36_levels_continents.gpkg",
     output:
@@ -53,7 +53,7 @@ rule roads_validation_comparison:
     """Clip database and HeiGIT roads by country and compare paved lengths."""
     input:
         script=f"{PREPROCESS}/roads_validation_comparison.py",
-        database_lines=f"{DATA}/infrastructure/africa_roads_edges_FINAL_last.geoparquet",
+        database_lines=ROADS_CORE.format(layer="edges"),
         boundaries=f"{DATA}/admin_boundaries/gadm36_levels_gpkg/gadm36_levels_continents.gpkg",
         # One HeiGIT file per country is read, if present, from this folder.
         heigit_folder=f"{INCOMING}/randhawa_2025_road_surface",
@@ -113,30 +113,19 @@ rule check_road_corridors:
     """Check every corridor waypoint pair: near snaps, distinct nodes, one component."""
     input:
         script="tools/check_road_corridors.py",
-        nodes=[
-            f"{DATA}/infrastructure/africa_roads_nodes_{suffix}.geoparquet"
-            for suffix in (
-                "withcorridors",
-                "PROVA_Lobito_corridor",
-                "PROVA_MDG_corridor",
-                "PROVA_NS_corridor",
-                "PROVA_TA_corridor",
-                "PROVA_TSH_corridor",
-            )
-        ],
-        final=f"{DATA}/infrastructure/africa_roads_nodes_FINAL.geoparquet",
+        nodes=ROADS_CORE.format(layer="nodes"),
+        workbooks=CORRIDOR_WORKBOOKS,
         authored_edits="manual_edits/authored_edits.json",
     output:
         summary=f"{RESULTS}/road-corridor-connectivity.json",
         legs=f"{RESULTS}/road-corridor-legs.csv",
     params:
         waypoints=f"{PREPARATION}/corridors",
-        infrastructure=f"{DATA}/infrastructure",
     shell:
         """
         python "{input.script}" \
             --waypoints-dir "{params.waypoints}" \
-            --infrastructure "{params.infrastructure}" \
+            --road-nodes "{input.nodes}" \
             --output-json "{output.summary}" \
             --output-legs "{output.legs}" \
             --authored-edits "{input.authored_edits}"

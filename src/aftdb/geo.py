@@ -128,35 +128,49 @@ def local_metric_crs(geometries):
     )
 
 
-def _unit_vectors(series):
-    lon, lat = np.radians(series.x.values), np.radians(series.y.values)
+def _unit_vectors(lon, lat):
+    lon, lat = np.radians(np.asarray(lon)), np.radians(np.asarray(lat))
     return np.column_stack([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)])
 
 
-def nearest_geodesic(points, targets, k=8):
-    """Position in ``targets`` of each point's geodesically nearest target, and
-    the distance in metres. Both are point GeoSeries in any CRS (non-empty).
+class NearestLonLat:
+    """Geodesically nearest of many target lon/lat points, for repeated queries.
 
     Candidates come from a k-d tree on the unit sphere (chord length ranks like
     great-circle distance); the ``k`` nearest are re-measured on the ellipsoid.
     """
-    from scipy.spatial import cKDTree
 
+    def __init__(self, x, y):
+        from scipy.spatial import cKDTree
+
+        self.x, self.y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+        self.tree = cKDTree(_unit_vectors(self.x, self.y)) if len(self.x) else None
+
+    def query(self, x, y, k=8):
+        """Position of each point's nearest target, and the distance in metres."""
+        x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+        if len(x) == 0 or self.tree is None:
+            return np.zeros(len(x), dtype=int), np.full(len(x), np.inf)
+        k = min(k, len(self.x))
+        _, idx = self.tree.query(_unit_vectors(x, y), k=k)
+        idx = np.asarray(idx).reshape(len(x), k)
+        best = np.full(len(x), np.inf)
+        best_idx = np.zeros(len(x), dtype=int)
+        for column in range(k):
+            candidates = idx[:, column]
+            _, _, d = GEOD.inv(x, y, self.x[candidates], self.y[candidates])
+            better = d < best
+            best[better] = d[better]
+            best_idx[better] = candidates[better]
+        return best_idx, best
+
+
+def nearest_geodesic(points, targets, k=8):
+    """Position in ``targets`` of each point's geodesically nearest target, and
+    the distance in metres. Both are point GeoSeries in any CRS.
+    """
     p, t = to_lonlat(points), to_lonlat(targets)
-    if len(p) == 0 or len(t) == 0:
-        return np.zeros(len(p), dtype=int), np.full(len(p), np.inf)
-    k = min(k, len(t))
-    _, idx = cKDTree(_unit_vectors(t)).query(_unit_vectors(p), k=k)
-    idx = np.asarray(idx).reshape(len(p), k)
-    best = np.full(len(p), np.inf)
-    best_idx = np.zeros(len(p), dtype=int)
-    for column in range(k):
-        candidates = idx[:, column]
-        _, _, d = GEOD.inv(p.x.values, p.y.values, t.x.values[candidates], t.y.values[candidates])
-        better = d < best
-        best[better] = d[better]
-        best_idx[better] = candidates[better]
-    return best_idx, best
+    return NearestLonLat(t.x.values, t.y.values).query(p.x.values, p.y.values, k=k)
 
 
 def nearest_join(left, right):

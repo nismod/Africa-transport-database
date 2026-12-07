@@ -1,7 +1,7 @@
 """Report corridor waypoint connectivity without inventing links between OSM components.
 
-Each waypoint pair (workbook row) is snapped to its nearest road node at both
-ends. A pair passes only if both ends snap within ``--max-snap-m`` (geodesic),
+Each waypoint pair (workbook row) is snapped to its nearest core road node at
+both ends. A pair passes only if both ends snap within ``--max-snap-m`` (geodesic),
 the ends snap to different nodes, and both nodes are in the same network
 component. Counting only unreachable pairs hides legs whose ends snap tens of
 kilometres away (the corridor road is absent there) or to one node.
@@ -17,14 +17,16 @@ from pathlib import Path
 import click
 import geopandas as gpd
 import pandas as pd
-import pyarrow.parquet as pq
 from pyproj import Geod
 
 from aftdb.corridors import exclude_rows
 from aftdb.geo import nearest_geodesic
 
 GEOD = Geod(ellps="WGS84")
-CORRIDORS = ("primary", "Lobito", "MDG", "NS", "TA", "TSH")
+CORRIDORS = {
+    "primary": "road_corridors.xlsx",
+    **{name: f"{name}_corridor.xlsx" for name in ("Lobito", "MDG", "NS", "TA", "TSH")},
+}
 
 
 def snap(points, nodes):
@@ -51,7 +53,12 @@ def classify(row, max_snap_m):
     default="incoming/opsis_aftdb_preparation/corridors",
     type=click.Path(exists=True),
 )
-@click.option("--infrastructure", default="data/infrastructure", type=click.Path())
+@click.option(
+    "--road-nodes",
+    default="data/roads/road_nodes_core.geoparquet",
+    type=click.Path(exists=True),
+    help="Core road nodes, with component labels",
+)
 @click.option("--max-snap-m", default=2000.0, show_default=True)
 @click.option("--output-json", default="results/road-corridor-connectivity.json")
 @click.option("--output-legs", default="results/road-corridor-legs.csv")
@@ -59,7 +66,7 @@ def classify(row, max_snap_m):
 @click.option("--strict", is_flag=True, help="Exit 1 if a primary leg fails.")
 def main(
     waypoints_dir,
-    infrastructure,
+    road_nodes,
     max_snap_m,
     output_json,
     output_legs,
@@ -67,21 +74,13 @@ def main(
     strict,
 ):
     root = Path(waypoints_dir)
-    infrastructure = Path(infrastructure)
     exclusions = json.loads(Path(authored_edits).read_text()).get(
         "road_corridor_exclusions", []
     )
     reports = {}
     legs = []
-    for name in CORRIDORS:
-        suffix = "withcorridors" if name == "primary" else f"PROVA_{name}_corridor"
-        nodes = gpd.read_parquet(
-            infrastructure / f"africa_roads_nodes_{suffix}.geoparquet",
-            columns=["id", "component", "geometry"],
-        )
-        workbook = (
-            "road_corridors.xlsx" if name == "primary" else f"{name}_corridor.xlsx"
-        )
+    nodes = gpd.read_parquet(road_nodes, columns=["id", "component", "geometry"])
+    for name, workbook in CORRIDORS.items():
         waypoints = exclude_rows(pd.read_excel(root / workbook), exclusions, workbook)
         ends = {}
         for endpoint in ("start", "end"):
@@ -122,14 +121,6 @@ def main(
         }
         print(f"{name}: {counts.to_dict()}", flush=True)
     legs = pd.concat(legs, ignore_index=True)
-    final_nodes = infrastructure / "africa_roads_nodes_FINAL.geoparquet"
-    if final_nodes.exists():
-        table = pq.read_table(final_nodes, columns=["id", "component"])
-        components = dict(zip(table["id"].to_pylist(), table["component"].to_pylist()))
-        legs["connected_in_final"] = [
-            components.get(a) is not None and components.get(a) == components.get(b)
-            for a, b in zip(legs.source_id, legs.target_id)
-        ]
     report = {"max_snap_m": max_snap_m, "corridors": reports}
     Path(output_json).parent.mkdir(parents=True, exist_ok=True)
     Path(output_json).write_text(json.dumps(report, indent=2) + "\n")

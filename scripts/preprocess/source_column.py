@@ -31,31 +31,25 @@ def annotate_edits(frame, recipe, mode, layer):
 @click.option("--maritime", required=True, help="GeoPackage or {layer} GeoParquet template")
 @click.option("--airports", required=True, help="GeoPackage or {layer} GeoParquet template")
 @click.option("--multimodal", required=True, help="GeoPackage or {layer} GeoParquet template")
-@click.option("--roads", required=True, type=click.Path(exists=True))
 @click.option("--railways", required=True, type=click.Path(exists=True))
 @click.option("--iww", required=True, type=click.Path(exists=True))
 @click.option("--output-maritime", required=True, type=click.Path())
 @click.option("--output-airports", required=True, type=click.Path())
 @click.option("--output-multimodal", required=True, type=click.Path())
-@click.option("--output-roads", required=True, type=click.Path())
 @click.option("--output-railways", required=True, type=click.Path())
 @click.option("--output-iww", required=True, type=click.Path())
-@click.option("--osm-snapshot", required=True)
 @click.option("--legacy-edits", type=click.Path(exists=True))
 def main(
     maritime,
     airports,
     multimodal,
-    roads,
     railways,
     iww,
     output_maritime,
     output_airports,
     output_multimodal,
-    output_roads,
     output_railways,
     output_iww,
-    osm_snapshot,
     legacy_edits,
 ):
     """Add the data-source citation column to every published network layer"""
@@ -152,57 +146,6 @@ def main(
 
     multi_df.to_file(
         output_multimodal,
-        layer="edges",
-        driver="GPKG",
-    )
-
-    roads_nodes_df = gpd.read_file(
-        roads,
-        layer="nodes",
-    )
-    roads_edges_df = gpd.read_file(
-        roads,
-        layer="edges",
-    )
-
-    source_corridors_edges = [
-        "AfDB. Cross-border Road Corridors: The Quest to Integrate Africa.(2019)",
-        "Expanding Market Access in Africa and Nurturing Continental Integration. (2023).",
-        "Tripartite Transport and Transit Facilitation Programme (TTTFP). https://tttfp.org/corridors/all-corridors/ (2019).",
-        f"OpenStreetMap contributors. OSM planet snapshot {osm_snapshot}. https://planet.openstreetmap.org/",
-        "Modelled",
-    ]
-
-    source_other_edges = [
-        f"OpenStreetMap contributors. OSM planet snapshot {osm_snapshot}. https://planet.openstreetmap.org/",
-        "Modelled",
-    ]
-
-    mask_corridors = roads_edges_df["corridor_name"].notna()
-    mask_other = roads_edges_df["corridor_name"].isna()
-
-    roads_edges_df.loc[mask_corridors, "source"] = roads_edges_df.loc[
-        mask_corridors
-    ].apply(lambda _: source_corridors_edges, axis=1)
-
-    roads_edges_df.loc[mask_other, "source"] = roads_edges_df.loc[mask_other].apply(
-        lambda _: source_other_edges, axis=1
-    )
-
-    roads_nodes_df["source"] = [
-        [
-            f"OpenStreetMap contributors. OSM planet snapshot {osm_snapshot}. https://planet.openstreetmap.org/",
-            "Modelled",
-        ]
-    ] * len(roads_nodes_df)
-
-    roads_nodes_df.to_file(
-        output_roads,
-        layer="nodes",
-        driver="GPKG",
-    )
-    roads_edges_df.to_file(
-        output_roads,
         layer="edges",
         driver="GPKG",
     )

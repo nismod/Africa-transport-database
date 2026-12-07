@@ -16,8 +16,6 @@ Distances are geodesic (WGS84).
 import geopandas as gpd
 import numpy as np
 import pandas as pd
-from scipy.sparse import csr_matrix
-from scipy.sparse.csgraph import dijkstra
 
 from aftdb.geo import GEOD, buffer_m, distance_to, geodesic_distance
 
@@ -26,75 +24,6 @@ ACCESS_PATH_LIMIT_M = 30_000.0
 # An access node further than this from the anchor belongs to a long road
 # segment that only passes near the area; it is not an access road.
 MAX_ACCESS_LINK_M = 5_000.0
-
-
-class SparseGraph:
-    """Undirected road graph on integer vertex codes, for scipy Dijkstra."""
-
-    def __init__(self, edges, weight="length_m"):
-        codes, names = pd.factorize(
-            pd.concat([edges.from_id, edges.to_id], ignore_index=True)
-        )
-        count = len(edges)
-        self.n = len(names)
-        u, v = codes[:count], codes[count:]
-        low, high = np.minimum(u, v), np.maximum(u, v)
-        frame = pd.DataFrame(
-            {
-                "key": low.astype("int64") * self.n + high,
-                "weight": edges[weight].to_numpy(),
-                "id": edges.id.to_numpy(),
-                "low": low,
-                "high": high,
-            }
-        )
-        frame = frame[frame.low != frame.high]
-        frame = frame.sort_values("weight").drop_duplicates("key")
-        self.matrix = csr_matrix(
-            (
-                frame.weight.to_numpy() + 1e-6,
-                (frame.low.to_numpy(), frame.high.to_numpy()),
-            ),
-            shape=(self.n, self.n),
-        )
-        # Symmetrise once: dijkstra(directed=False) rebuilds the symmetric
-        # matrix on every call.
-        self.matrix = (self.matrix + self.matrix.T).tocsr()
-        self.edge_of = pd.Series(frame.id.to_numpy(), index=frame.key.to_numpy())
-        self.vertex = pd.Series(np.arange(self.n), index=names)
-        self.names = names
-
-    def codes(self, ids):
-        ids = [i for i in ids if i in self.vertex.index]
-        return self.vertex.loc[ids].to_numpy()
-
-    def nearest_sources(self, sources, limit):
-        """Distances and predecessors from the nearest of ``sources``."""
-        indices = self.codes(sources)
-        if len(indices) == 0:
-            return None
-        distance, predecessors, origin = dijkstra(
-            self.matrix,
-            directed=True,
-            indices=indices,
-            limit=limit,
-            min_only=True,
-            return_predecessors=True,
-        )
-        return distance, predecessors, origin
-
-    def path_edges(self, predecessors, node):
-        """Edge IDs from ``node`` back to its search source."""
-        if node not in self.vertex.index:
-            return None
-        code = int(self.vertex[node])
-        path = []
-        while predecessors[code] >= 0:
-            previous = int(predecessors[code])
-            a, b = min(code, previous), max(code, previous)
-            path.append(self.edge_of[a * self.n + b])
-            code = previous
-        return path
 
 
 def match_airports(airports, areas, iata_column="iata_code", max_m=5000):

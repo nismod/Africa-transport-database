@@ -1,4 +1,4 @@
-"""Checks for archive preservation and OSM topology at shared crossings."""
+"""Checks for archive preservation, preparation steps and manual edits."""
 
 import json
 import os
@@ -9,22 +9,12 @@ from pathlib import Path
 import geopandas as gpd
 import pandas as pd
 from click.testing import CliRunner
-from shapely.geometry import LineString, Point, Polygon, box
+from shapely.geometry import LineString, Point, box
 
 from aftdb.utils import components, create_network_from_nodes_and_edges
-from scripts.preprocess import osm_road_network as osm_converter
 from scripts.preprocess.airport_network import main as build_airports
 from scripts.preprocess.apply_manual_edits import apply_patches
-from scripts.preprocess.osm_road_network import main as build_roads
-from scripts.preprocess.osm_road_references import main as count_road_references
 from scripts.preprocess.rail_data_cleaning import restore_missing_endpoint_nodes
-from scripts.preprocess.road_connectivity import (
-    read_selected_geoparquet,
-    select_country_roads,
-)
-from scripts.preprocess.road_country_cache import main as partition_roads
-from scripts.preprocess.road_country_codes import convert
-from scripts.preprocess.RoadAdjustments import main as adjust_roads
 from tools.stage_preparation import stage
 
 
@@ -56,53 +46,6 @@ class PreparationTests(unittest.TestCase):
         self.assertTrue(
             linked.nodes.geometry.apply(lambda p: p.equals(Point(1, 0))).any()
         )
-
-    def test_snkit_named_osm_cuts_preserve_repeated_visits_and_zero_length_policy(self):
-        with tempfile.TemporaryDirectory() as directory:
-            countries = Path(directory) / "countries.geojson"
-            gpd.GeoDataFrame(
-                {"ADM0_A3": ["AAA"]},
-                geometry=[Polygon([(-5, -5), (5, -5), (5, 5), (-5, 5)])],
-                crs=4326,
-            ).to_file(countries)
-            osm_converter.initialize_worker(str(countries), [1, 2, 4])
-            tags = {
-                "highway": "residential",
-                "surface": None,
-                "bridge": None,
-                "maxspeed": None,
-                "lanes": None,
-            }
-            edges, nodes = osm_converter.convert_batch(
-                [
-                    (99, [(1, 0, 0), (2, 1, 0), (1, 0, 0), (2, 1, 0), (1, 0, 0)], tags),
-                    (100, [(3, 0, 0), (4, 0, 0), (5, 1, 0)], tags),
-                ]
-            )
-            repeated = [e for e in edges if e["osm_way_id"] == 99]
-            self.assertEqual(
-                [(e["from_id"], e["to_id"]) for e in repeated],
-                [("road_n1", "road_n2"), ("road_n2", "road_n1")] * 2,
-            )
-            self.assertEqual(
-                [e["id"] for e in repeated], [f"road_w99_{i}" for i in range(4)]
-            )
-            short = [e for e in edges if e["osm_way_id"] == 100]
-            self.assertEqual(
-                [(e["from_id"], e["to_id"]) for e in short], [("road_n4", "road_n5")]
-            )
-            self.assertNotIn("road_n3", {n["id"] for n in nodes})
-            # The same plateau with multiple distinct cuts is not expressible
-            # safely through snkit's measure-only locations yet. It must fail
-            # instead of changing the positive segment's endpoint by batch order.
-            with self.assertRaisesRegex(ValueError, "equal-measure OSM cuts"):
-                osm_converter.initialize_worker(str(countries), [8, 6])
-                osm_converter.convert_batch(
-                    [
-                        (98, [(6, 0, 0), (20, 0, 1)], tags),
-                        (99, [(10, 0, 0), (8, 0, 0), (6, 0, 0), (4, 1, 0)], tags),
-                    ]
-                )
 
     def test_snkit_components_preserve_custom_ids_and_empty_edge_graphs(self):
         nodes = gpd.GeoDataFrame(
@@ -220,57 +163,6 @@ class PreparationTests(unittest.TestCase):
             self.assertEqual(edges.from_id.tolist(), ["airport_LAD"])
             self.assertFalse(edges.to_id.eq("airport_NBJ").any())
 
-    def test_streamed_road_read_preserves_selected_rows_and_crs(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "roads.parquet"
-            source = gpd.GeoDataFrame(
-                {"id": ["a", "b", "c"], "tag": [None, "track", "primary"]},
-                geometry=[Point(1, 2), Point(3, 4), Point(5, 6)],
-                crs=4326,
-            )
-            source.to_parquet(path)
-            actual = read_selected_geoparquet(path, "id", ["c", "a", "absent"])
-            pd.testing.assert_frame_equal(
-                actual.reset_index(drop=True),
-                source.iloc[[0, 2]].reset_index(drop=True),
-            )
-            self.assertEqual(actual.crs, source.crs)
-            empty = read_selected_geoparquet(path, "id", [])
-            self.assertTrue(empty.empty)
-            self.assertEqual(empty.crs, source.crs)
-
-    def test_road_selection_keeps_poi_paths_and_minor_only_components(self):
-        roads = pd.DataFrame(
-            {
-                "id": [
-                    "main",
-                    "access",
-                    "unused_branch",
-                    "minor1",
-                    "minor2",
-                    "unneeded",
-                    "other_main",
-                    "longer",
-                ],
-                "from_id": ["a", "b", "c", "d", "e", "g", "i", "a"],
-                "to_id": ["b", "c", "z", "e", "f", "h", "j", "c"],
-                "length_m": [1, 1, 1, 1, 1, 1, 1, 10],
-                "tag_highway": [
-                    "primary",
-                    "residential",
-                    "residential",
-                    "residential",
-                    "residential",
-                    "residential",
-                    "primary",
-                    "residential",
-                ],
-            },
-            index=[10, 12, 14, 20, 21, 30, 40, 50],
-        )
-        selected = select_country_roads(roads, ["c", "d"], ["primary"])
-        self.assertEqual(set(selected), {"main", "access", "minor1", "minor2"})
-
     def test_airport_build_includes_islands_and_refines_source_coordinates(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -335,134 +227,6 @@ class PreparationTests(unittest.TestCase):
                 Point(55.5218, -4.67434),
             )
 
-    def test_road_adjustment_merges_names_and_retains_new_corridor_nodes(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            edges = gpd.GeoDataFrame(
-                {
-                    "id": ["e1", "e2"],
-                    "from_id": ["a", "b"],
-                    "to_id": ["b", "c"],
-                    "osm_way_id": [1, 2],
-                    "from_iso_a3": ["ZMB"] * 2,
-                    "to_iso_a3": ["ZMB"] * 2,
-                    "tag_highway": ["primary"] * 2,
-                    "tag_surface": ["asphalt"] * 2,
-                    "tag_bridge": ["no"] * 2,
-                    "tag_maxspeed": ["60"] * 2,
-                    "tag_lanes": ["2"] * 2,
-                    "bridge": [False] * 2,
-                    "paved": [True] * 2,
-                    "material": ["asphalt"] * 2,
-                    "lanes": [2] * 2,
-                    "length_m": [1000.0] * 2,
-                    "asset_type": ["road_paved"] * 2,
-                    "corridor_name": ["Lobito Corridor"] * 2,
-                },
-                geometry=[
-                    LineString([(28, -12), (28.1, -12)]),
-                    LineString([(28.1, -12), (28.2, -12)]),
-                ],
-                crs=4326,
-            )
-            nodes = gpd.GeoDataFrame(
-                {"id": ["a", "b", "c"], "iso_a3": ["ZMB"] * 3},
-                geometry=[Point(28, -12), Point(28.1, -12), Point(28.2, -12)],
-                crs=4326,
-            )
-            edges.to_parquet(root / "lobito.parquet")
-            edges.iloc[:0].to_parquet(root / "empty.parquet")
-            main_edges = edges.iloc[:1].copy()
-            main_edges["corridor_name"] = "Main corridor"
-            main_edges.to_parquet(root / "main.parquet")
-            nodes.iloc[:2].to_parquet(root / "main_nodes.parquet")
-            nodes.to_parquet(root / "original_nodes.parquet")
-            args = ["--lobito-edges", str(root / "lobito.parquet")]
-            for corridor in ("ta", "tsh", "ns", "mdg"):
-                args += [f"--{corridor}-edges", str(root / "empty.parquet")]
-            args += [
-                "--road-edges",
-                str(root / "main.parquet"),
-                "--road-nodes",
-                str(root / "main_nodes.parquet"),
-                "--additional-road-nodes",
-                str(root / "original_nodes.parquet"),
-                "--output-edges",
-                str(root / "edges.parquet"),
-                "--output-nodes",
-                str(root / "nodes.parquet"),
-                "--output-network",
-                str(root / "network.gpkg"),
-            ]
-            result = CliRunner().invoke(adjust_roads, args)
-            self.assertEqual(result.exit_code, 0, (result.output, result.exception))
-            actual_edges, actual_nodes = (
-                gpd.read_parquet(root / "edges.parquet"),
-                gpd.read_parquet(root / "nodes.parquet"),
-            )
-            self.assertEqual(set(actual_edges.id), {"e1", "e2"})
-            self.assertTrue(actual_edges.id.is_unique)
-            self.assertEqual(set(actual_nodes.id), {"a", "b", "c"})
-            self.assertEqual(
-                set(
-                    actual_edges.loc[actual_edges.id == "e1", "corridor_name"]
-                    .iloc[0]
-                    .split("/")
-                ),
-                {"Lobito Corridor", "Main corridor"},
-            )
-
-    def test_country_cache_preserves_both_sides_of_border_edges(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            edges = gpd.GeoDataFrame(
-                {
-                    "id": ["e1"],
-                    "from_id": ["a"],
-                    "to_id": ["b"],
-                    "from_iso_a3": ["SDS"],
-                    "to_iso_a3": ["SOL"],
-                },
-                geometry=[LineString([(30, 5), (31, 5)])],
-                crs=4326,
-            )
-            nodes = gpd.GeoDataFrame(
-                {"id": ["a", "b"], "iso_a3": ["SDS", "SOL"]},
-                geometry=[Point(30, 5), Point(31, 5)],
-                crs=4326,
-            )
-            edges.to_parquet(root / "raw_edges.parquet")
-            nodes.to_parquet(root / "raw_nodes.parquet")
-            convert(
-                root / "raw_edges.parquet",
-                root / "edges.parquet",
-                ["from_iso_a3", "to_iso_a3"],
-            )
-            convert(root / "raw_nodes.parquet", root / "nodes.parquet", ["iso_a3"])
-            result = CliRunner().invoke(
-                partition_roads,
-                [
-                    "--edges",
-                    str(root / "edges.parquet"),
-                    "--nodes",
-                    str(root / "nodes.parquet"),
-                    "--output-directory",
-                    str(root / "countries"),
-                ],
-            )
-            self.assertEqual(result.exit_code, 0, (result.output, result.exception))
-            for country in ("SSD", "SOM"):
-                cached_edges = gpd.read_parquet(
-                    root / "countries" / country / "edges.parquet"
-                )
-                cached_nodes = gpd.read_parquet(
-                    root / "countries" / country / "nodes.parquet"
-                )
-                self.assertEqual(cached_edges.id.tolist(), ["e1"])
-                self.assertEqual(set(cached_nodes.id), {"a", "b"})
-                self.assertEqual(set(cached_nodes.iso_a3), {"SSD", "SOM"})
-                self.assertEqual(cached_edges.crs.to_epsg(), 4326)
-
     def test_components_include_parallel_edges_and_isolated_nodes(self):
         nodes = gpd.GeoDataFrame(
             {"id": ["a", "b", "isolated"]},
@@ -526,110 +290,6 @@ class PreparationTests(unittest.TestCase):
                 stage(source, target)
             self.assertFalse(target.exists())
 
-    def test_shared_nodes_connect_but_grade_separated_crossing_does_not(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            coordinates = {
-                1: (28.0, -12.0),
-                2: (28.1, -12.0),
-                3: (28.2, -12.0),
-                4: (28.1, -12.1),
-                5: (28.1, -11.9),
-                6: (28.1, -12.0),
-                7: (28.3, -12.1),
-            }
-            nodes = "".join(
-                f'<node id="{ref}" lon="{lon}" lat="{lat}" version="1"/>'
-                for ref, (lon, lat) in coordinates.items()
-            )
-            ways = "".join(
-                f'<way id="{ref}" version="1">'
-                + "".join(f'<nd ref="{node}"/>' for node in refs)
-                + '<tag k="highway" v="primary"/></way>'
-                for ref, refs in [(10, [1, 2, 3]), (20, [4, 2, 5]), (30, [6, 7])]
-            )
-            osm = root / "roads.osm"
-            osm.write_text(f'<osm version="0.6">{nodes}{ways}</osm>')
-            countries = root / "countries.gpkg"
-            gpd.GeoDataFrame(
-                {"ADM0_A3": ["ZMB"]},
-                geometry=[Polygon([(27, -13), (29, -13), (29, -11), (27, -11)])],
-                crs=4326,
-            ).to_file(countries)
-            edges_path, nodes_path = root / "edges.parquet", root / "nodes.parquet"
-            result = CliRunner().invoke(
-                build_roads,
-                [
-                    "--pbf",
-                    str(osm),
-                    "--countries",
-                    str(countries),
-                    "--output-edges",
-                    str(edges_path),
-                    "--output-nodes",
-                    str(nodes_path),
-                ],
-            )
-            self.assertEqual(result.exit_code, 0, (result.output, result.exception))
-            edges, nodes = gpd.read_parquet(edges_path), gpd.read_parquet(nodes_path)
-            self.assertEqual((len(edges), len(nodes)), (5, 7))
-            self.assertTrue(edges.id.is_unique and nodes.id.is_unique)
-            self.assertEqual(set(edges.from_iso_a3), {"ZMB"})
-            self.assertTrue((edges.length_m > 0).all())
-            self.assertEqual(
-                sum((edges.from_id == "road_n2") | (edges.to_id == "road_n2")), 4
-            )
-            self.assertEqual(
-                sum((edges.from_id == "road_n6") | (edges.to_id == "road_n6")), 1
-            )
-            geometries = nodes.set_index("id").geometry
-            for edge in edges.itertuples():
-                self.assertEqual(
-                    edge.geometry.coords[0], geometries[edge.from_id].coords[0]
-                )
-                self.assertEqual(
-                    edge.geometry.coords[-1], geometries[edge.to_id].coords[0]
-                )
-
-            # The cached-reference, parallel path must produce the same graph
-            # and attributes as standalone serial conversion.
-            refs, info = root / "references.parquet", root / "reference_info.json"
-            result = CliRunner().invoke(
-                count_road_references,
-                [
-                    "--pbf",
-                    str(osm),
-                    "--output-references",
-                    str(refs),
-                    "--output-info",
-                    str(info),
-                ],
-            )
-            self.assertEqual(result.exit_code, 0, (result.output, result.exception))
-            parallel_edges, parallel_nodes = (
-                root / "parallel_edges.parquet",
-                root / "parallel_nodes.parquet",
-            )
-            result = CliRunner().invoke(
-                build_roads,
-                [
-                    "--pbf",
-                    str(osm),
-                    "--countries",
-                    str(countries),
-                    "--references",
-                    str(refs),
-                    "--processes",
-                    "2",
-                    "--output-edges",
-                    str(parallel_edges),
-                    "--output-nodes",
-                    str(parallel_nodes),
-                ],
-            )
-            self.assertEqual(result.exit_code, 0, (result.output, result.exception))
-            pd.testing.assert_frame_equal(edges, gpd.read_parquet(parallel_edges))
-            pd.testing.assert_frame_equal(nodes, gpd.read_parquet(parallel_nodes))
 
 
 if __name__ == "__main__":

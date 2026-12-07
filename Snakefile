@@ -10,6 +10,9 @@ The workflow is split into stages, one rule file per stage:
 """
 import os
 from datetime import datetime
+from pathlib import Path
+
+from snakemake.exceptions import WorkflowError
 
 # Native snkit uses Rayon rather than SNKIT_PROCESSES. Default to one native
 # thread per job; rules with an explicit thread budget override this value.
@@ -109,10 +112,18 @@ PACKAGE_INPUTS = {
 }
 
 
+# The core and minor road layers, as GeoParquet datasets partitioned on layer.
+PACKAGE_DATASETS = {
+    "africa_roads_edges": f"{DATA}/roads/africa_roads_edges",
+    "africa_roads_nodes": f"{DATA}/roads/africa_roads_nodes",
+}
+
+
 rule all:
-    """Build the ten-file package corresponding to Zenodo v3."""
+    """Build the package: the ten files of Zenodo v3 plus the road datasets."""
     input:
         expand(f"{DATA}/zenodo/next/{{filename}}", filename=PACKAGE_INPUTS),
+        expand(f"{DATA}/zenodo/next/{{dataset}}", dataset=PACKAGE_DATASETS),
 
 
 include: "rules/download.smk"
