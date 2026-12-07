@@ -5,12 +5,10 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
+from aftdb.boundaries import add_iso_code
+from aftdb.geo import geodesic_lengths
 from aftdb.iww import get_components_and_size
-from aftdb.utils import (
-    geodesic_lengths,
-    add_iso_code,
-    network_od_path_estimations,
-)
+from aftdb.utils import network_od_path_estimations
 
 tqdm.pandas()
 
@@ -73,7 +71,7 @@ def main(output_network_edges, output_network_nodes, africa_adm0, output_network
     # Adding missing iso3 codes
 
     missing_isos = africa_nodes[africa_nodes["iso3"].isna()]
-    missing_isos = add_iso_code(missing_isos, "node_id", africa_adm0, epsg=epsg_meters)
+    missing_isos = add_iso_code(missing_isos, africa_adm0)
     for del_col in ["index", "index_right", "lat", "lon"]:
         if del_col in missing_isos.columns.values.tolist():
             missing_isos.drop(del_col, axis=1, inplace=True)

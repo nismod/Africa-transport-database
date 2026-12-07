@@ -11,8 +11,8 @@ import json
 import click
 import geopandas as gpd
 
+from aftdb.geo import geodesic_lengths
 from aftdb.iww import network_creation
-from aftdb.utils import geodesic_lengths
 
 NAVIGABLE = {"yes", "designated"}
 

@@ -3,6 +3,8 @@ import geopandas as gpd
 import pandas as pd
 from tqdm import tqdm
 
+from aftdb import ids
+from aftdb.ids import prefixed
 from aftdb.utils import create_edges_from_nearest_node_joins
 
 tqdm.pandas()
@@ -285,7 +287,7 @@ def main(airports, maritime, iww, railways, road_nodes, access_links, output_mul
     )
     multi_df = multi_df.to_crs(epsg=4326)
     multi_df["id"] = multi_df.index.values.tolist()
-    multi_df["id"] = multi_df.progress_apply(lambda x: f"intermodale_{x.id}", axis=1)
+    multi_df["id"] = prefixed(ids.INTERMODAL_EDGE, multi_df.id)
 
     multi_df = multi_df[
         [

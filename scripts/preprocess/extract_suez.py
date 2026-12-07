@@ -41,7 +41,9 @@ def main(waterways, global_ports, output_network):
         [int(re.findall(r"\d+", v)[0]) for v in prt["id"].values.tolist()]
     )
     nodes["id"] = list(max_port_id + 1 + nodes.index.values)
-    nodes["id"] = nodes.progress_apply(lambda x: f"maritime{x.id}", axis=1)
+    # Source form without the underscore, like the global maritime nodes;
+    # ports_new_merge normalises both with ids.underscore_ids.
+    nodes["id"] = "maritime" + nodes.id.astype(str)
     edges = pd.merge(
         edges,
         nodes[["node_id", "id"]],

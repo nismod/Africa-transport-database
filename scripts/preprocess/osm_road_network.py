@@ -19,8 +19,8 @@ from pyproj import CRS
 from shapely import points, to_wkb
 from shapely.geometry import LineString
 
+from aftdb.geo import geodesic_lengths
 from aftdb.osm import ReferenceCounter
-from aftdb.utils import geodesic_lengths
 
 
 def geo_schema(fields, geometry_type):

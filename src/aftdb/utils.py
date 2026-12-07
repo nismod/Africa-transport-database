@@ -1,6 +1,5 @@
 """Helper functions for building and analysing the transport networks"""
 
-from math import asin, cos, radians, sin, sqrt
 
 import geopandas as gpd
 import igraph as ig
@@ -8,50 +7,13 @@ import numpy as np
 import pandas as pd
 import snkit
 import snkit.network
-from haversine import haversine
-import shapely
-from pyproj import Geod
 from scipy.spatial import cKDTree
 from shapely.geometry import LineString, shape
 from tqdm import tqdm
 
+from aftdb.geo import geodesic_distances
+
 tqdm.pandas()
-
-GEOD = Geod(ellps="WGS84")
-
-
-def geodesic_lengths(geometries):
-    """WGS84 geodesic length in metres of each line in a GeoSeries (any CRS).
-
-    Vectorised over all segments, so it is fast for millions of edges. Every
-    published ``length_m`` uses this (not a projected, e.g. Mercator, length).
-    """
-    if geometries.crs is not None and not geometries.crs.equals("EPSG:4326"):
-        geometries = geometries.to_crs(4326)
-    values = geometries.values if hasattr(geometries, "values") else geometries
-    coords, index = shapely.get_coordinates(np.asarray(values), return_index=True)
-    total = np.zeros(len(geometries))
-    if len(coords) < 2:
-        return total
-    same = index[1:] == index[:-1]
-    _, _, distance = GEOD.inv(
-        coords[:-1, 0][same], coords[:-1, 1][same], coords[1:, 0][same], coords[1:, 1][same]
-    )
-    np.add.at(total, index[:-1][same], distance)
-    return total
-
-
-def geodesic_distances(points_a, points_b):
-    """WGS84 geodesic distance in metres between paired points (any CRS)."""
-    a = gpd.GeoSeries(points_a)
-    b = gpd.GeoSeries(points_b)
-    if a.crs is not None and not a.crs.equals("EPSG:4326"):
-        a = a.to_crs(4326)
-    if b.crs is not None and not b.crs.equals("EPSG:4326"):
-        b = b.to_crs(4326)
-    _, _, distance = GEOD.inv(a.x.values, a.y.values, b.x.values, b.y.values)
-    return distance
-
 
 def create_edges_from_nearest_node_joins(
     from_df,
@@ -106,46 +68,6 @@ def create_edges_from_nearest_node_joins(
         from_to_df.drop(["from_geometry", "to_geometry"], axis=1, inplace=True)
 
     return from_to_df
-
-
-def get_line_status(x):
-    if "abandon" in x:
-        return "abandoned"
-    else:
-        return "open"
-
-
-def add_attributes(dataframe, columns_attributes):
-    for column_name, attribute_value in columns_attributes.items():
-        dataframe[column_name] = attribute_value
-
-    return dataframe
-
-
-def add_iso_code(df, df_id_column, africa_adm0, epsg=4326):
-    """Insert each row's country ISO3 code, from the Africa ADM0 boundaries"""
-    africa_boundaries = gpd.read_file(africa_adm0)
-    africa_boundaries.rename(
-        columns={"DsgAttr03": "iso3", "Country": "country"}, inplace=True
-    )
-    africa_boundaries = africa_boundaries.to_crs(epsg=epsg)
-    # Spatial join
-    for c in ["iso3", "country"]:
-        if c in df.columns.values.tolist():
-            df.drop(c, axis=1, inplace=True)
-    m = gpd.sjoin(
-        df,
-        africa_boundaries[["geometry", "iso3", "country"]],
-        how="left",
-        predicate="within",
-    ).reset_index()
-    m = m[~m["iso3"].isna()]
-    un = df[~df[df_id_column].isin(m[df_id_column].values.tolist())]
-    un = gpd.sjoin_nearest(
-        un, africa_boundaries[["geometry", "iso3", "country"]], how="left"
-    ).reset_index()
-    m = pd.concat([m, un], axis=0, ignore_index=True)
-    return m
 
 
 def convert_json_geopandas(df, epsg=4326):
@@ -211,54 +133,6 @@ def add_lines(x, from_nodes_df, to_nodes_df, from_nodes_id, to_nodes_id):
     from_point = from_nodes_df[from_nodes_df[from_nodes_id] == x[from_nodes_id]]
     to_point = to_nodes_df[to_nodes_df[to_nodes_id] == x[to_nodes_id]]
     return LineString([from_point.geometry.values[0], to_point.geometry.values[0]])
-
-
-def in_scope_parts(geometries, scope_path):
-    """True where a point lies in one of the scope's ``include_parts`` boxes.
-
-    Sources file the Canaries, Madeira, Ceuta and Melilla under Europe and
-    Réunion/Mayotte under France; ``africa_scope.json`` lists them with tight
-    bounding boxes. Combine with each source's own Africa test.
-    """
-    import json
-
-    from shapely.geometry import box
-
-    with open(scope_path, encoding="utf8") as stream:
-        parts = json.load(stream)["include_parts"]
-    geometries = gpd.GeoSeries(geometries).to_crs(4326)
-    inside = np.zeros(len(geometries), dtype=bool)
-    for part in parts:
-        inside |= geometries.within(box(*part["bbox"])).to_numpy()
-    return inside
-
-
-def sjoin_nearest_geodesic(left, right, max_m):
-    """``gpd.sjoin_nearest(how="left")`` with a geodesic ``max_m`` threshold.
-
-    The nearest feature is found in the frames' (projected) CRS; matches
-    further than ``max_m`` (WGS84 geodesic) are dropped, keeping the row.
-    """
-    # Mercator distances exceed geodesic ones by up to 1/cos(latitude); search
-    # generously, then test geodesically.
-    joined = gpd.sjoin_nearest(left, right, how="left", max_distance=max_m * 1.5)
-    matched = joined["index_right"].notna()
-    if matched.any():
-        targets = right.geometry.loc[joined.loc[matched, "index_right"].astype(int)]
-        distance = geodesic_distances(
-            gpd.GeoSeries(joined.loc[matched].geometry.values, crs=left.crs),
-            gpd.GeoSeries(targets.values, crs=right.crs),
-        )
-        too_far = joined.index[matched][distance > max_m]
-        overlap = (set(left.columns) & set(right.columns)) - {"geometry"}
-        right_columns = (
-            ["index_right"]
-            + [f"{c}_right" for c in overlap]
-            + [c for c in right.columns if c not in overlap and c != "geometry"]
-        )
-        joined.loc[too_far, right_columns] = np.nan
-        joined = joined[~(joined.index.duplicated() & joined.index.isin(too_far))]
-    return joined
 
 
 def ckdnearest(gdA, gdB):
@@ -430,51 +304,6 @@ def network_od_path_estimations(graph, source, target, cost_criteria, path_id_co
         path_gcost_list.append(path_gcost)
 
     return edge_path_list, path_gcost_list
-
-
-def haversine_distance(point1, point2):
-    """
-    Calculate the great circle distance between two points
-    on the earth (specified in decimal degrees)
-    """
-    lon1, lat1 = point1.bounds[0], point1.bounds[1]
-    lon2, lat2 = point2.bounds[0], point2.bounds[1]
-
-    # convert decimal degrees to radians
-    lon1, lat1, lon2, lat2 = map(radians, [lon1, lat1, lon2, lat2])
-
-    # haversine formula
-    dlon = lon2 - lon1
-    dlat = lat2 - lat1
-    a = sin(dlat / 2) ** 2 + cos(lat1) * cos(lat2) * sin(dlon / 2) ** 2
-    c = 2 * asin(sqrt(a))
-    r = 6371  # Radius of earth in kilometers
-    # print('Distance from beginning to end of route in km: ',round((c * r), 2),'\n')
-    return c * r
-
-
-def modify_distance(x):
-    if x["length"] < 355 and x["distance"] < 40075:
-        return x["distance"]
-    else:
-        start = x.geometry.coords[0]
-        end = x.geometry.coords[-1]
-        return haversine(
-            (round(start[1], 2), round(start[0], 2)),
-            (round(end[1], 2), round(end[0], 2)),
-        )
-
-
-def match_ports(df1, df2, df1_id_column, df2_id_column, cutoff_distance):
-    # Find the nearest ports that match and the ones which do not
-    matches = ckdnearest(df1, df2)
-    matches = matches.sort_values(by="dist", ascending=True)
-    matches["matches"] = np.where(matches["dist"] <= cutoff_distance, "Y", "N")
-
-    selection = matches[matches["dist"] <= cutoff_distance]
-    selection = selection.drop_duplicates(subset=df2_id_column, keep="first")
-    matched_ids = list(set(selection[df1_id_column].values.tolist()))
-    return matches, df1[~(df1[df1_id_column].isin(matched_ids))]
 
 
 def create_igraph_from_dataframe(graph_dataframe, directed=False, simple=False):

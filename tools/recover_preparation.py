@@ -1,4 +1,4 @@
-"""Recover minimal authored rail project inputs and a named Suez selection.
+"""Recover minimal authored rail project inputs.
 
 The legacy rail network is used only to recover project-level preparation
 geometries whose separate editing files are absent. The new rail network is
@@ -101,33 +101,6 @@ def main():
                 }
             )
             print(f"Recovered {name}: {len(lines)} project line segments")
-    waterways = Path("incoming/osm/egypt-latest-free.shp/gis_osm_waterways_free_1.shp")
-    target = ROOT / "suez/suez_canal_ids.csv"
-    if waterways.exists():
-        frame = gpd.read_file(waterways)
-        # An explicit name allowlist avoids including the separately named
-        # freshwater canal. Retain both the main and new navigation channels.
-        names = {"قناة السويس", "قناة السويس الجديدة", "Suez Canal", "New Suez Canal"}
-        selected = frame.loc[(frame.fclass == "canal") & frame.name.isin(names)]
-        if selected.empty:
-            raise ValueError("No explicitly named Suez Canal waterways found")
-        if not target.exists():
-            target.parent.mkdir(parents=True, exist_ok=True)
-            selected[["osm_id"]].drop_duplicates().sort_values("osm_id").to_csv(
-                target, index=False
-            )
-        entries.append(
-            {
-                "source": str(waterways),
-                "source_sha256": digest(waterways),
-                "destination": str(target),
-                "sha256": digest(target),
-                "method": "Select canal features using the explicit main/new Suez Canal name allowlist",
-                "names": sorted(names),
-                "selected_osm_ids": selected.osm_id.tolist(),
-            }
-        )
-        print(f"Selected {len(selected)} named Suez Canal segments")
     ROOT.mkdir(parents=True, exist_ok=True)
     (ROOT / "derived-provenance.json").write_text(
         json.dumps(entries, indent=2, ensure_ascii=False) + "\n"

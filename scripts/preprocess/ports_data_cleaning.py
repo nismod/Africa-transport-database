@@ -1,58 +1,25 @@
 # (1) Merge three datasets; (2)Add ISO3 (4) extract non_intersected
 import re
-from math import asin, cos, radians, sin, sqrt
 
 import click
 import geopandas as gpd
 import igraph as ig
 import numpy as np
 import pandas as pd
-from haversine import haversine
 from shapely.geometry import LineString
 from tqdm import tqdm
 
+from aftdb import ids
+from aftdb.boundaries import BoundaryIndex, assign_iso3, in_scope_parts, read_boundaries
+from aftdb.geo import geodesic_lengths
+from aftdb.ids import prefixed
 from aftdb.utils import (
-    in_scope_parts,
-    geodesic_lengths,
-    add_iso_code,
     add_lines,
     ckdnearest,
     network_od_path_estimations,
 )
 
 tqdm.pandas()
-
-
-def haversine_distance(point1, point2):
-    """
-    Calculate the great circle distance between two points
-    on the earth (specified in decimal degrees)
-    """
-    lon1, lat1 = point1.bounds[0], point1.bounds[1]
-    lon2, lat2 = point2.bounds[0], point2.bounds[1]
-
-    # convert decimal degrees to radians
-    lon1, lat1, lon2, lat2 = map(radians, [lon1, lat1, lon2, lat2])
-
-    # haversine formula
-    dlon = lon2 - lon1
-    dlat = lat2 - lat1
-    a = sin(dlat / 2) ** 2 + cos(lat1) * cos(lat2) * sin(dlon / 2) ** 2
-    c = 2 * asin(sqrt(a))
-    r = 6371  # Radius of earth in kilometers
-    return c * r
-
-
-def modify_distance(x):
-    if x["length"] < 355 and x["distance"] < 40075:
-        return x["distance"]
-    else:
-        start = x.geometry.coords[0]
-        end = x.geometry.coords[-1]
-        return haversine(
-            (round(start[1], 2), round(start[0], 2)),
-            (round(end[1], 2), round(end[0], 2)),
-        )
 
 
 def match_ports(df1, df2, df1_id_column, df2_id_column, cutoff_distance):
@@ -65,6 +32,19 @@ def match_ports(df1, df2, df1_id_column, df2_id_column, cutoff_distance):
     selection = selection.drop_duplicates(subset=df2_id_column, keep="first")
     matched_ids = list(set(selection[df1_id_column].values.tolist()))
     return matches, df1[~(df1[df1_id_column].isin(matched_ids))]
+
+
+
+def onshore_first(ports, country_index):
+    """``ports`` with ``iso3``/``country`` set, ports inside a country polygon
+    first, then offshore ones, each in source order.
+
+    Generated port IDs follow this order, and manual_edits/ refers to them.
+    """
+    codes = assign_iso3(ports.geometry, country_index)
+    ports = ports.assign(iso3=codes.iso3.to_numpy(), country=codes.country.to_numpy())
+    order = np.argsort(~codes.contained.to_numpy(), kind="stable")
+    return ports.iloc[order].reset_index(drop=True)
 
 
 @click.command()
@@ -152,8 +132,9 @@ def main(
     new_ports_corridor = new_ports_corridor.to_crs(epsg=4326)
     new_ports_usgs = new_ports_usgs.to_crs(epsg=4326)
 
-    new_ports_corridor = add_iso_code(new_ports_corridor, "Project_code", africa_adm0)
-    new_ports_usgs = add_iso_code(new_ports_usgs, "FeatureUID", africa_adm0)
+    country_index = BoundaryIndex(read_boundaries(africa_adm0))
+    new_ports_corridor = onshore_first(new_ports_corridor, country_index)
+    new_ports_usgs = onshore_first(new_ports_usgs, country_index)
     new_ports_corridor["name"] = new_ports_corridor.progress_apply(
         lambda x: f"{x['Project_name']}_{x['Country']}", axis=1
     )
@@ -168,7 +149,7 @@ def main(
     prt = df_global_ports[df_global_ports["infra"] == "port"]
     max_port_id = max(int(re.findall(r"\d+", v)[0]) for v in prt["id"].values.tolist())
     new_ports["id"] = list(max_port_id + 1 + new_ports.index.values)
-    new_ports["id"] = new_ports.progress_apply(lambda x: f"port_{x.id}", axis=1)
+    new_ports["id"] = prefixed(ids.PORT, new_ports.id)
     new_ports["Continent_Code"] = "AF"
     new_ports["infra"] = "port"
 
@@ -239,8 +220,13 @@ def main(
     # Keep the authored choice of global port/maritime anchors, but locate
     # their canal endpoint in the regenerated network. Historical sequential
     # canal IDs are unstable across OSM snapshots.
+    # Bur Said is one of the added ports; its generated ID depends on row
+    # order, so find it by name.
+    bur_said = new_ports.loc[new_ports.name == "Bur Said_Egypt", "id"]
+    if len(bur_said) != 1:
+        raise ValueError("Expected exactly one added Bur Said port")
     anchor_ids = [
-        "port_1440",
+        bur_said.iloc[0],
         "port192",
         "port71",
         "port321",
@@ -273,11 +259,11 @@ def main(
         geometry="geometry",
         crs="EPSG:4326",
     )
+    # Everything after the first part is the Suez Canal and its anchors.
+    suez_rows = port_edges.index >= len(edges[0])
 
     port_edges["id"] = port_edges.index.values.tolist()
-    port_edges["id"] = port_edges.progress_apply(
-        lambda x: f"maritimeroute_{x.id}", axis=1
-    )
+    port_edges["id"] = prefixed(ids.MARITIME_ROUTE, port_edges.id)
     port_edges["length_degree"] = port_edges.geometry.length
     # Geodesic route length; segments crossing the antimeridian are measured
     # the short way round, so no special case is needed.
@@ -332,7 +318,7 @@ def main(
         all_edges += e
 
     all_edges = list({item for sublist in all_edges for item in sublist})
-    all_edges += port_edges[port_edges.index > 9390]["id"].values.tolist()
+    all_edges += port_edges.loc[suez_rows, "id"].values.tolist()
     all_edges = list(set(all_edges))
     africa_edges = port_edges[port_edges["id"].isin(all_edges)][["from_id", "to_id"]]
     dup_df = africa_edges.copy()
@@ -377,9 +363,7 @@ def main(
         lambda x: re.sub("[^a-zA-Z]+", "", x["to_id"]), axis=1
     )
     port_edges["id"] = port_edges.index.values.tolist()
-    port_edges["id"] = port_edges.progress_apply(
-        lambda x: f"maritimeroute_{x.id}", axis=1
-    )
+    port_edges["id"] = prefixed(ids.MARITIME_ROUTE, port_edges.id)
     port_edges["duplicates"] = (
         pd.DataFrame(np.sort(port_edges[["from_id", "to_id"]]))
         .duplicated(keep=False)
@@ -394,7 +378,7 @@ def main(
     )
     port_edges.drop("duplicates", axis=1, inplace=True)
     port_edges = port_edges.drop_duplicates(["from_id", "to_id"]).reset_index(drop=True)
-    port_edges["id"] = [f"maritimeroute_{i}" for i in range(len(port_edges))]
+    port_edges["id"] = prefixed(ids.MARITIME_ROUTE, range(len(port_edges)))
     port_edges.to_file(
         output_global_network,
         layer="edges",

@@ -12,34 +12,20 @@ inside the aerodrome) are dropped.
 Distances are geodesic (WGS84).
 """
 
-import math
 
 import geopandas as gpd
 import numpy as np
 import pandas as pd
-from pyproj import Geod
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
 
-GEOD = Geod(ellps="WGS84")
+from aftdb.geo import GEOD, buffer_m, distance_to, geodesic_distance
+
 ACCESS_BUFFER_M = 250.0
 ACCESS_PATH_LIMIT_M = 30_000.0
 # An access node further than this from the anchor belongs to a long road
 # segment that only passes near the area; it is not an access road.
 MAX_ACCESS_LINK_M = 5_000.0
-
-
-def geodesic_m(a, b):
-    return GEOD.inv(a.x, a.y, b.x, b.y)[2]
-
-
-def buffer_m(geometry, metres):
-    """Buffer a lon/lat geometry by roughly ``metres`` (scaled for latitude)."""
-    latitude = geometry.centroid.y
-    scale = 111_320.0 * max(math.cos(math.radians(latitude)), 0.05)
-    # Degrees of longitude are shorter than degrees of latitude; buffering by
-    # the longitude scale errs on the generous side in latitude.
-    return geometry.buffer(metres / scale)
 
 
 class SparseGraph:
@@ -127,7 +113,7 @@ def match_airports(airports, areas, iata_column="iata_code", max_m=5000):
         match, method = None, None
         if code in by_iata.index:
             candidate = by_iata.loc[code]
-            if geodesic_m(point, candidate.geometry.representative_point()) < 50_000:
+            if geodesic_distance(point, candidate.geometry.representative_point()) < 50_000:
                 match, method = candidate, "iata"
         if match is None:
             containing = aerodromes[aerodromes.contains(point)]
@@ -139,7 +125,7 @@ def match_airports(airports, areas, iata_column="iata_code", max_m=5000):
             ]
             if len(near):
                 distance = near.geometry.apply(
-                    lambda g: geodesic_m(point, nearest_point(g, point))
+                    lambda g: distance_to(g, point)
                 )
                 if distance.min() <= max_m:
                     match, method = near.loc[distance.idxmin()], "nearest"
@@ -172,7 +158,7 @@ def match_areas(points, areas, max_m):
             ]
             if len(near):
                 distance = near.geometry.apply(
-                    lambda g: geodesic_m(point, nearest_point(g, point))
+                    lambda g: distance_to(g, point)
                 )
                 if distance.min() <= max_m:
                     match, method = near.loc[distance.idxmin()], "nearest"
@@ -185,12 +171,6 @@ def match_areas(points, areas, max_m):
             }
         )
     return pd.DataFrame(rows)
-
-
-def nearest_point(geometry, point):
-    from shapely.ops import nearest_points
-
-    return nearest_points(geometry, point)[0]
 
 
 def airport_anchor(area, areas, road_nodes):

@@ -1,123 +1,21 @@
-from math import asin, cos, radians, sin, sqrt
 
 import click
 import geopandas as gpd
 import igraph as ig
-import numpy as np
 import pandas as pd
-from haversine import haversine
 from shapely.geometry import LineString
 from tqdm import tqdm
 
-from aftdb.utils import (
-    geodesic_lengths,
-    in_scope_parts,
-    network_od_path_estimations,
-    sjoin_nearest_geodesic,
-)
+from aftdb import ids
+from aftdb.boundaries import in_scope_parts
+from aftdb.geo import geodesic_lengths, sjoin_nearest_geodesic
+from aftdb.ids import prefixed, underscore_ids
+from aftdb.utils import network_od_path_estimations
 
 tqdm.pandas()
 
 
-def add_lines2(x, nodes_df, from_col, to_col):
-    from_id = x[from_col]
-    to_id = x[to_col]
-
-    from_point = nodes_df[nodes_df["id"] == from_id]
-    to_point = nodes_df[nodes_df["id"] == to_id]
-
-    if from_point.empty:
-        print(f"Missing from_id: {from_id}")
-    if to_point.empty:
-        print(f"Missing to_id: {to_id}")
-
-    if not from_point.empty and not to_point.empty:
-        return LineString([from_point.geometry.values[0], to_point.geometry.values[0]])
-    else:
-        return None
-
-
-def haversine_distance(point1, point2):
-    """
-    Calculate the great circle distance between two points
-    on the earth (specified in decimal degrees)
-    """
-    lon1, lat1 = point1.bounds[0], point1.bounds[1]
-    lon2, lat2 = point2.bounds[0], point2.bounds[1]
-
-    # convert decimal degrees to radians
-    lon1, lat1, lon2, lat2 = map(radians, [lon1, lat1, lon2, lat2])
-
-    # haversine formula
-    dlon = lon2 - lon1
-    dlat = lat2 - lat1
-    a = sin(dlat / 2) ** 2 + cos(lat1) * cos(lat2) * sin(dlon / 2) ** 2
-    c = 2 * asin(sqrt(a))
-    r = 6371  # Radius of earth in kilometers
-    return c * r
-
-
-def modify_distance(x):
-    if x["length"] < 355 and x["distance"] < 40075:
-        return x["distance"]
-    else:
-        start = x.geometry.coords[0]
-        end = x.geometry.coords[-1]
-        return haversine(
-            (round(start[1], 2), round(start[0], 2)),
-            (round(end[1], 2), round(end[0], 2)),
-        )
-
-
-def ckdnearest(gdA, gdB):
-    import numpy as np
-    from scipy.spatial import cKDTree
-
-    a_coords = np.array(list(zip(gdA.geometry.x, gdA.geometry.y)))
-    b_coords = np.array(list(zip(gdB.geometry.x, gdB.geometry.y)))
-    btree = cKDTree(b_coords)
-    dist, idx = btree.query(a_coords, k=1)
-    gdB_nearest = gdB.iloc[idx].reset_index(drop=True)
-    gdf = pd.concat(
-        [
-            gdA.reset_index(drop=True),
-            gdB_nearest.add_suffix("_nearest"),
-            pd.Series(dist, name="dist"),
-        ],
-        axis=1,
-    )
-    return gdf
-
-
-def match_ports(df1, df2, df1_id_column, df2_id_column, cutoff_distance):
-    matches = ckdnearest(df1, df2)
-
-    # Rename back to expected column names
-    matches = matches.rename(
-        columns={
-            f"{df1_id_column}": df1_id_column,
-            f"{df2_id_column}_nearest": df2_id_column,
-        }
-    )
-
-    matches = matches.sort_values(by="dist", ascending=True)
-    matches["matches"] = np.where(matches["dist"] <= cutoff_distance, "Y", "N")
-    selection = matches[matches["dist"] <= cutoff_distance]
-    selection = selection.drop_duplicates(subset=df1_id_column, keep="first")
-    matched_ids = list(selection[df1_id_column])
-
-    return selection[[df1_id_column, df2_id_column]], df1[
-        ~df1[df1_id_column].isin(matched_ids)
-    ]
-
-
-ID_PREFIX = r"^(port|maritime)(?=\d)"
 OIL_TERMINAL = "oil terminal"
-
-
-def underscore_ids(series):
-    """``port12`` -> ``port_12``; IDs that already have the underscore are kept."""
-    return series.str.replace(ID_PREFIX, r"\1_", regex=True)
 
 
 def get_continent(x):
@@ -348,9 +246,7 @@ def main(
     port_edges = gpd.GeoDataFrame(df_edges, geometry="geometry", crs="EPSG:4326")
 
     port_edges["id"] = port_edges.index.values.tolist()
-    port_edges["id"] = port_edges.progress_apply(
-        lambda x: f"maritimeroute_{x.id}", axis=1
-    )
+    port_edges["id"] = prefixed(ids.MARITIME_ROUTE, port_edges.id)
     port_edges["length_degree"] = port_edges.geometry.length
     # Geodesic route length; segments crossing the antimeridian are measured
     # the short way round, so no special case is needed.

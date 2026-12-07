@@ -9,7 +9,9 @@ import geopandas as gpd
 import pandas as pd
 from shapely.geometry import LineString
 
-from aftdb.utils import in_scope_parts
+from aftdb import ids
+from aftdb.boundaries import assign_iso3, in_scope_parts
+from aftdb.ids import prefixed
 
 
 @click.command()
@@ -18,8 +20,9 @@ from aftdb.utils import in_scope_parts
 @click.option("--ourairports", required=True, type=click.Path(exists=True))
 @click.option("--legacy-edits", type=click.Path(exists=True))
 @click.option("--scope", "scope_path", required=True, type=click.Path(exists=True))
+@click.option("--boundaries", required=True, type=click.Path(exists=True))
 @click.option("--output-network", required=True, type=click.Path())
-def main(locations, flows, ourairports, legacy_edits, scope_path, output_network):
+def main(locations, flows, ourairports, legacy_edits, scope_path, boundaries, output_network):
     """Keep World Bank routes between airports in African countries/territories.
 
     Classify the source country labels using country_converter. Prefer matching
@@ -35,7 +38,6 @@ def main(locations, flows, ourairports, legacy_edits, scope_path, output_network
     continents = {
         name: converter.convert(name, to="continent") for name in country_names
     }
-    iso3 = {name: converter.convert(name, to="ISO3") for name in country_names}
     # African countries, plus the island parts filed under European countries
     # (Canaries, Madeira) listed in africa_scope.json.
     parts = in_scope_parts(
@@ -46,7 +48,7 @@ def main(locations, flows, ourairports, legacy_edits, scope_path, output_network
     )
     table = table.loc[(table["Country Name"].map(continents) == "Africa") | parts].copy()
     table["country"] = table["Country Name"]
-    table["iso3"] = table.country.map(iso3)
+    table["iso3"] = None
     nodes = gpd.GeoDataFrame(
         table.rename(columns={"Name": "name"}),
         geometry=gpd.points_from_xy(table.Airport1Longitude, table.Airport1Latitude),
@@ -63,7 +65,7 @@ def main(locations, flows, ourairports, legacy_edits, scope_path, output_network
     matched = matched_geometry.notna()
     nodes.loc[matched, "geometry"] = matched_geometry.loc[matched]
     nodes["name"] = nodes.Orig.map(reference["name"]).fillna(nodes["name"])
-    nodes["id"] = "airport_" + nodes.Orig
+    nodes["id"] = prefixed(ids.AIRPORT, nodes.Orig)
     nodes["infra"] = "airport"
     nodes = gpd.GeoDataFrame(
         nodes[
@@ -90,7 +92,7 @@ def main(locations, flows, ourairports, legacy_edits, scope_path, output_network
                         gpd.GeoDataFrame(
                             [
                                 {
-                                    "id": f"airport_{code}",
+                                    "id": f"{ids.AIRPORT}{code}",
                                     "name": row["name"],
                                     "infra": "airport",
                                     "country": addition["country"],
@@ -112,12 +114,16 @@ def main(locations, flows, ourairports, legacy_edits, scope_path, output_network
             print(
                 f"Restored curated airport selection {code}; flight records remain source-derived"
             )
+    # Country from the shared boundary layer, at the final airport location.
+    codes = assign_iso3(nodes.geometry, boundaries)
+    nodes["iso3"] = codes.iso3.to_numpy()
+    nodes["country"] = codes.country.to_numpy()
     routes = gpd.read_file(flows).drop_duplicates(["Orig", "Dest"])
     routes = routes.loc[
         routes.Orig.isin(nodes.Orig) & routes.Dest.isin(nodes.Orig)
     ].copy()
     lookup = nodes.set_index("Orig")
-    routes["id"] = "airroute_" + routes.Orig + "_" + routes.Dest
+    routes["id"] = prefixed(ids.AIR_ROUTE, routes.Orig + "_" + routes.Dest)
     routes["name_1"] = routes.Orig.map(lookup["name"])
     routes["name_2"] = routes.Dest.map(lookup["name"])
     routes["from_id"] = routes.Orig.map(lookup.id)

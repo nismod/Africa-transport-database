@@ -9,7 +9,7 @@ from pathlib import Path
 import geopandas as gpd
 import pandas as pd
 from click.testing import CliRunner
-from shapely.geometry import LineString, Point, Polygon
+from shapely.geometry import LineString, Point, Polygon, box
 
 from aftdb.utils import components, create_network_from_nodes_and_edges
 from scripts.preprocess import osm_road_network as osm_converter
@@ -27,6 +27,18 @@ from scripts.preprocess.road_country_codes import convert
 from scripts.preprocess.RoadAdjustments import main as adjust_roads
 from tools.stage_preparation import stage
 
+
+def write_scope_and_boundaries(root, countries):
+    """A scope file with no extra parts and box boundaries {iso3: (name, bbox)}."""
+    (root / "scope.json").write_text(json.dumps({"include_parts": []}))
+    gpd.GeoDataFrame(
+        {"Country": [name for name, _ in countries.values()],
+         "DsgAttr03": list(countries)},
+        geometry=[box(*bbox) for _, bbox in countries.values()],
+        crs=4326,
+    ).to_file(root / "boundaries.gpkg")
+    return ["--scope", str(root / "scope.json"),
+            "--boundaries", str(root / "boundaries.gpkg")]
 
 class PreparationTests(unittest.TestCase):
     def test_snkit_linker_preserves_parent_geometry_and_adds_expected_connection(self):
@@ -194,7 +206,12 @@ class PreparationTests(unittest.TestCase):
                     str(root / "edits.json"),
                     "--output-network",
                     str(root / "out.gpkg"),
-                ],
+                ]
+                + write_scope_and_boundaries(
+                    root,
+                    {"AGO": ("Angola", (11, -18, 24, -4)),
+                     "ETH": ("Ethiopia", (33, 3, 48, 15))},
+                ),
             )
             self.assertEqual(result.exit_code, 0, result.output)
             nodes = gpd.read_file(root / "out.gpkg", layer="nodes")
@@ -300,7 +317,12 @@ class PreparationTests(unittest.TestCase):
                     str(root / "ourairports.gpkg"),
                     "--output-network",
                     str(root / "network.gpkg"),
-                ],
+                ]
+                + write_scope_and_boundaries(
+                    root,
+                    {"SYC": ("Seychelles", (55, -5, 56, -4)),
+                     "REU": ("Reunion", (55, -22, 56, -20))},
+                ),
             )
             self.assertEqual(result.exit_code, 0, (result.output, result.exception))
             nodes = gpd.read_file(root / "network.gpkg", layer="nodes")

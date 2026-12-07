@@ -129,15 +129,6 @@ def snap_waypoints(points, nodes):
     return joined.id.to_numpy()
 
 
-def country_of(points, boundaries):
-    joined = gpd.sjoin_nearest(
-        points.to_crs(3395), boundaries[["ADM0_A3", "geometry"]].to_crs(3395)
-    ).reset_index()
-    return (
-        joined.sort_values("index").drop_duplicates("index").ADM0_A3.to_numpy()
-    )
-
-
 def read_country(cache, iso3):
     edges = gpd.read_parquet(cache / iso3 / "edges.parquet")
     nodes = gpd.read_parquet(cache / iso3 / "nodes.parquet")

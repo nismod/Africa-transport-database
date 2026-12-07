@@ -30,17 +30,15 @@ from shapely.geometry import LineString, Point
 
 from aftdb.access import (
     ACCESS_PATH_LIMIT_M,
-    GEOD,
     SparseGraph,
     access_roads,
-    preferred_access,
     airport_anchor,
-    buffer_m,
-    geodesic_m,
     match_airports,
     match_areas,
+    preferred_access,
 )
-from aftdb.utils import add_iso_code
+from aftdb.boundaries import BoundaryIndex, add_iso_code, assign_iso3, read_boundaries
+from aftdb.geo import GEOD, buffer_m, geodesic_distance
 
 NEAREST_ROAD_M = 3000.0
 
@@ -69,7 +67,7 @@ def recipe_anchors(ports, recipe, review_rows):
             sources.sindex.query(buffer_m(port.geometry, 50), predicate="intersects")
         ]
         for entry in near.itertuples():
-            if geodesic_m(port.geometry, entry.geometry) <= 1.0:
+            if geodesic_distance(port.geometry, entry.geometry) <= 1.0:
                 anchors[port.id] = Point(entry.anchor)
                 used.add(entry.Index)
                 break
@@ -77,7 +75,7 @@ def recipe_anchors(ports, recipe, review_rows):
         # The recorded source point no longer matches: the port moved in the
         # source (or was dropped). List it, with the nearest current port.
         if len(ports):
-            distance = ports.geometry.apply(lambda g: geodesic_m(g, entry.geometry))
+            distance = ports.geometry.apply(lambda g: geodesic_distance(g, entry.geometry))
             nearest = ports.loc[distance.idxmin()]
             shift = distance.min()
         else:
@@ -180,23 +178,17 @@ def main(
                  "match": match.match, "source_point": row.geometry, "name": row.name}
             )
     facilities = gpd.GeoDataFrame(facilities, geometry="point", crs=4326)
-    countries = gpd.read_file(boundaries)
-    located = gpd.sjoin_nearest(
-        facilities[["id", "point"]].to_crs(3395),
-        countries[["ADM0_A3", "geometry"]].to_crs(3395),
-    )
-    facilities["iso3"] = located[~located.index.duplicated()].ADM0_A3
+    country_index = BoundaryIndex(read_boundaries(boundaries))
+    facilities["iso3"] = assign_iso3(facilities.point, country_index).iso3
 
     # 3. Access roads and paths, one country topology at a time.
     links, path_edges = [], {}
-    node_points = selected_nodes.set_index("id").geometry
     node_tree = selected_nodes.sindex
     for iso3, group in facilities.groupby("iso3"):
         country = cache / iso3
-        edges = nodes = graph = None
+        edges = graph = None
         if country.exists() and group.osm_area.notna().any():
             edges = gpd.read_parquet(country / "edges.parquet")
-            nodes = gpd.read_parquet(country / "nodes.parquet").set_index("id").geometry
             graph = SparseGraph(edges)
             search = graph.nearest_sources(
                 [n for n in selected_ids if n in graph.vertex.index], ACCESS_PATH_LIMIT_M
@@ -232,7 +224,7 @@ def main(
                 zone = buffer_m(facility.point, NEAREST_ROAD_M)
                 near = selected_nodes.iloc[node_tree.query(zone, predicate="intersects")]
                 if len(near):
-                    distance = near.geometry.apply(lambda g: geodesic_m(facility.point, g))
+                    distance = near.geometry.apply(lambda g: geodesic_distance(facility.point, g))
                     if distance.min() <= NEAREST_ROAD_M:
                         node = near.loc[distance.idxmin()]
                         links.append(
@@ -303,9 +295,7 @@ def main(
     air_nodes["anchor_source"] = air_nodes.id.map(anchors.anchor_source)
     air_nodes["geometry"] = air_nodes.id.map(anchors.point)
     air_nodes = gpd.GeoDataFrame(air_nodes, geometry="geometry", crs=4326)
-    air_nodes = add_iso_code(air_nodes, "id", boundaries).drop(
-        columns=["index", "index_right"], errors="ignore"
-    )
+    air_nodes = add_iso_code(air_nodes, country_index)
     points = air_nodes.set_index("id").geometry
     air_edges["geometry"] = [
         LineString([points[a], points[b]]) for a, b in zip(air_edges.from_id, air_edges.to_id)

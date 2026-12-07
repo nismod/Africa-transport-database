@@ -3,16 +3,16 @@ from pathlib import Path
 
 import click
 import geopandas as gpd
-from shapely.geometry import LineString
 import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 from pyproj import Geod
+from shapely.geometry import LineString
 from tqdm import tqdm
 
+from aftdb.boundaries import BoundaryIndex, assign_iso3, read_boundaries
 from aftdb.corridors import (
     concat,
-    country_of,
     exclude_rows,
     route_legs,
     routing_cost,
@@ -71,7 +71,8 @@ def main(
         authored.get("road_corridor_exclusions", []),
         Path(corridors).name,
     )
-    countries = gpd.read_file(boundaries)
+    countries = read_boundaries(boundaries)
+    country_index = BoundaryIndex(countries)
     ends = {}
     for end in ("start", "end"):
         points = gpd.GeoDataFrame(
@@ -82,7 +83,7 @@ def main(
             index=corridor_df.index,
         )
         ends[end] = points
-        corridor_df[f"{end}_iso3"] = country_of(points, countries)
+        corridor_df[f"{end}_iso3"] = assign_iso3(points, country_index).iso3.to_numpy()
     # One routing graph: the selected network plus the full topology (all
     # classes) of every country a corridor leg could pass through: those
     # within a quarter of the leg length (at least 1 degree) of its straight line.
@@ -96,7 +97,7 @@ def main(
     crossed = set(
         countries.iloc[
             countries.sindex.query(corridors_lines, predicate="intersects")[1]
-        ].ADM0_A3
+        ].iso3
     )
     leg_countries = sorted(
         {c for c in crossed | set(corridor_df.start_iso3) | set(corridor_df.end_iso3)

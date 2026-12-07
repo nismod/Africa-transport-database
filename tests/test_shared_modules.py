@@ -1,0 +1,73 @@
+"""Tests for the shared aftdb.geo, aftdb.boundaries and aftdb.ids helpers."""
+
+import unittest
+
+import geopandas as gpd
+import pandas as pd
+from shapely.geometry import LineString, Point, box
+
+from aftdb.boundaries import BoundaryIndex, add_iso_code, assign_iso3
+from aftdb.geo import geodesic_distance, geodesic_lengths, nearest_within
+from aftdb.ids import PORT, prefixed, underscore_ids
+
+
+def boundaries():
+    return gpd.GeoDataFrame(
+        {"iso3": ["AAA", "BBB"], "country": ["Aland", "Bland"]},
+        geometry=[box(0, 0, 10, 10), box(20, 0, 30, 10)],
+        crs=4326,
+    )
+
+
+class GeoTests(unittest.TestCase):
+    def test_one_degree_of_longitude_at_the_equator(self):
+        length = geodesic_lengths(gpd.GeoSeries([LineString([(0, 0), (1, 0)])], crs=4326))
+        self.assertAlmostEqual(length[0], 111_319.5, delta=1)
+        self.assertAlmostEqual(geodesic_distance(Point(0, 0), Point(1, 0)), 111_319.5, delta=1)
+
+    def test_projected_input_is_measured_geodesically(self):
+        line = gpd.GeoSeries([LineString([(0, 0), (1, 0)])], crs=4326).to_crs(3857)
+        self.assertAlmostEqual(geodesic_lengths(line)[0], 111_319.5, delta=1)
+
+    def test_nearest_within_respects_the_limit(self):
+        points = gpd.GeoSeries([Point(0, 0), Point(5, 5)], crs=4326)
+        targets = gpd.GeoDataFrame(
+            {"id": ["near", "far"]}, geometry=[Point(0, 0.001), Point(9, 9)], crs=4326
+        )
+        result = nearest_within(points, targets, max_m=1000)
+        self.assertEqual(result.target.tolist()[0], "near")
+        self.assertTrue(pd.isna(result.target.tolist()[1]))
+
+
+class BoundaryTests(unittest.TestCase):
+    def test_contained_and_offshore_points(self):
+        points = gpd.GeoSeries(
+            [Point(5, 5), Point(25, 5), Point(18, 5), Point(11, 5)], crs=4326
+        )
+        result = assign_iso3(points, boundaries())
+        self.assertEqual(result.iso3.tolist(), ["AAA", "BBB", "BBB", "AAA"])
+        self.assertEqual(result.contained.tolist(), [True, True, False, False])
+        self.assertEqual(result.country.tolist()[0], "Aland")
+
+    def test_lines_use_a_point_on_the_line(self):
+        lines = gpd.GeoSeries([LineString([(21, 1), (29, 1)])], crs=4326)
+        self.assertEqual(assign_iso3(lines, BoundaryIndex(boundaries())).iso3.tolist(), ["BBB"])
+
+    def test_add_iso_code_replaces_existing_codes(self):
+        frame = gpd.GeoDataFrame({"iso3": ["XXX"]}, geometry=[Point(5, 5)], crs=4326)
+        result = add_iso_code(frame, boundaries())
+        self.assertEqual(result.iso3.tolist(), ["AAA"])
+        self.assertEqual(frame.iso3.tolist(), ["XXX"])
+
+
+class IdTests(unittest.TestCase):
+    def test_prefixes(self):
+        self.assertEqual(list(prefixed(PORT, [1, 2])), ["port_1", "port_2"])
+        self.assertEqual(
+            underscore_ids(pd.Series(["port12", "port_3", "maritime4", "fso1"])).tolist(),
+            ["port_12", "port_3", "maritime_4", "fso1"],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

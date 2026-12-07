@@ -11,27 +11,10 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 import shapely
-from pyproj import Geod
 from shapely.geometry import LineString, Point
 from shapely.ops import substring
 
-GEOD = Geod(ellps="WGS84")
-METRES_PER_DEGREE = 111_320.0
-
-
-def geodesic_distance(a, b):
-    """Geodesic distance in metres between two shapely points."""
-    return GEOD.inv(a.x, a.y, b.x, b.y)[2]
-
-
-def geodesic_length(geometry):
-    return GEOD.geometry_length(geometry)
-
-
-def search_radius(point, metres):
-    """A radius in degrees that covers ``metres`` around ``point`` in any direction."""
-    scale = max(math.cos(math.radians(point.y)), 0.01)
-    return 1.05 * metres / (METRES_PER_DEGREE * scale)
+from aftdb.geo import degrees_for, geodesic_distance, geodesic_length
 
 
 class UnionFind:
@@ -179,7 +162,7 @@ class RailGraph:
 
     def nearest_edge(self, point, metres, exclude_component=None):
         """The closest edge within ``metres`` (geodesic), optionally in another component."""
-        candidates = self.tree.query(point.buffer(search_radius(point, metres)))
+        candidates = self.tree.query(point.buffer(degrees_for(metres, point.y)))
         best = None
         for i in candidates:
             if self.index[i] in self.removed:

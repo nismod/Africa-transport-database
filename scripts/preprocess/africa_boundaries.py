@@ -19,8 +19,8 @@ import geopandas as gpd
 import pandas as pd
 from shapely.geometry import box
 
-# Natural Earth codes that differ from ISO 3166-1 alpha-3.
-CORRECTIONS = {"SDS": "SSD", "SAH": "ESH", "SOL": "SOM", "PSX": "PSE", "KOS": "XKX"}
+from aftdb.boundaries import CORRECTIONS
+
 NEAR_AFRICA = box(-40, -60, 80, 45)
 
 

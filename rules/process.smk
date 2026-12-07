@@ -638,6 +638,7 @@ rule airport_network:
     input:
         script=f"{PREPROCESS}/airport_network.py",
         scope=AFRICA_SCOPE,
+        boundaries=AFRICA_ADM0,
         locations=f"{INCOMING}/world_bank_2023_airports/airport_volume_airport_locations.csv",
         flows=f"{INCOMING}/world_bank_2023_airports/airport_flows.shp",
         ourairports=f"{INCOMING}/airports/africa_airports_ourairport.gpkg",
@@ -649,7 +650,7 @@ rule airport_network:
         python {input.script:q} --locations {input.locations:q} \
             --flows {input.flows:q} --ourairports {input.ourairports:q} \
             --legacy-edits {input.edits:q} --scope {input.scope:q} \
-            --output-network {output.network:q}
+            --boundaries {input.boundaries:q} --output-network {output.network:q}
         """
 
 

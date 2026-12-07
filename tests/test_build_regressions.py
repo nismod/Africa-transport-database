@@ -11,7 +11,7 @@ import geopandas as gpd
 import networkx as nx
 import pandas as pd
 
-from aftdb.utils import geodesic_lengths
+from aftdb.geo import geodesic_lengths
 
 DATA = Path("data")
 RESULTS = Path("results")

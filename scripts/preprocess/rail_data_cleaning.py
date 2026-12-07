@@ -9,6 +9,10 @@ import pandas as pd
 from shapely.geometry import LineString, Point
 from tqdm import tqdm
 
+from aftdb import ids
+from aftdb.boundaries import add_iso_code
+from aftdb.geo import geodesic_distances, geodesic_lengths
+from aftdb.ids import prefixed
 from aftdb.rail import (
     RailGraph,
     add_authored_connectors,
@@ -19,13 +23,10 @@ from aftdb.rail import (
     set_line_status,
 )
 from aftdb.utils import (
-    add_iso_code,
     ckdnearest,
     components,
     convert_json_geopandas,
     create_network_from_nodes_and_edges,
-    geodesic_distances,
-    geodesic_lengths,
 )
 
 tqdm.pandas()
@@ -679,7 +680,7 @@ def main(
         print("* Added components")
 
         nodes = gpd.GeoDataFrame(nodes, geometry="geometry", crs=rail_edges.crs)
-        nodes = add_iso_code(nodes, "oid", africa_adm0)
+        nodes = add_iso_code(nodes, africa_adm0)
         for del_col in ["node_id", "index", "index_right"]:
             if del_col in nodes.columns.values.tolist():
                 nodes.drop(del_col, axis=1, inplace=True)
@@ -711,10 +712,10 @@ def main(
         edges.rename(columns={"iso3": "to_iso_a3"}, inplace=True)
         edges.drop("id", axis=1, inplace=True)
 
-        nodes["id"] = nodes.progress_apply(lambda x: f"railn_{x.id}", axis=1)
-        edges["oid"] = edges.progress_apply(lambda x: f"raile_{x.oid}", axis=1)
-        edges["source"] = edges.progress_apply(lambda x: f"railn_{x.source}", axis=1)
-        edges["target"] = edges.progress_apply(lambda x: f"railn_{x.target}", axis=1)
+        nodes["id"] = prefixed(ids.RAIL_NODE, nodes.id)
+        edges["oid"] = prefixed(ids.RAIL_EDGE, edges.oid)
+        edges["source"] = prefixed(ids.RAIL_NODE, edges.source)
+        edges["target"] = prefixed(ids.RAIL_NODE, edges.target)
         edges.rename(
             columns={
                 "oid": "id",

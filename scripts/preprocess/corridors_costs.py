@@ -10,6 +10,7 @@ import pandas as pd
 
 from aftdb.costs import cost_columns, cost_groups, load_parameters, road_costs
 
+
 @click.command()
 @click.option("--road-network", required=True, type=click.Path(exists=True))
 @click.option("--costs", required=True, type=click.Path(exists=True))
