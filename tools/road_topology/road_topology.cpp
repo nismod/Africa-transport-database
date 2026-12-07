@@ -169,6 +169,8 @@ std::optional<int64_t> python_int(const char* text) {
     return negative ? -value : value;
 }
 
+constexpr int64_t MAX_LANES = 8;
+
 struct Attributes {
     std::string highway;
     const char* surface;
@@ -201,10 +203,14 @@ Attributes attributes(const osmium::TagList& tags) {
         out.lanes = default_lanes;
     } else {
         int64_t lanes = std::max<int64_t>(1, *parsed);
-        out.lanes = lanes > INT32_MAX ? default_lanes : static_cast<int32_t>(lanes);
+        // More than 8 lanes is a tagging error (e.g. a lane count summed
+        // over a junction): use the class default.
+        out.lanes = lanes > MAX_LANES ? default_lanes : static_cast<int32_t>(lanes);
     }
     if (out.paved && (!out.surface || surface == "paved"))
         out.material = "asphalt";
+    else if (surface == "unpaved")
+        out.material = "gravel";  // unspecified unpaved surface, priced as gravel
     else
         out.material = has_surface ? surface : "gravel";
     out.is_bridge = out.bridge && std::strcmp(out.bridge, "yes") == 0;
