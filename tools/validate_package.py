@@ -1,4 +1,5 @@
-"""Check package completeness, schemas, IDs and network endpoints against v3.
+"""Check package completeness, schemas, IDs and network endpoints against v3, and
+the core/minor road datasets (disjoint layers, resolved endpoints).
 
 Row counts and file checksums may differ for a refreshed input snapshot.
 """
@@ -77,6 +78,51 @@ def undocumented_columns(package):
         if absent:
             missing[path.name] = absent
     return missing
+
+
+DATASETS = ("africa_roads_edges", "africa_roads_nodes")
+
+
+def check_road_datasets(package, report):
+    """The core/minor road datasets: both layers, one schema, disjoint IDs,
+    every edge endpoint a node, core equal to the road GeoPackage."""
+    import pyarrow.compute as pc
+    import pyarrow.dataset as ds
+
+    record = report["files"].setdefault("road_datasets", {})
+    errors = report["errors"]
+    if not all((package / name).is_dir() for name in DATASETS):
+        errors.append("Missing road datasets " + ", ".join(DATASETS))
+        return
+    ids = {}
+    for name in DATASETS:
+        dataset = ds.dataset(package / name, format="parquet", partitioning="hive")
+        table = dataset.to_table(columns=["id", "layer"] + (
+            ["from_id", "to_id", "length_m"] if name.endswith("edges") else []))
+        layers = table["layer"]
+        entry = {}
+        for layer in ("core", "minor"):
+            part = table.filter(pc.equal(layers, layer))
+            entry[layer] = {"rows": len(part)}
+            if name.endswith("edges"):
+                entry[layer]["km"] = round(pc.sum(part["length_m"]).as_py() / 1000)
+            if len(part) == 0:
+                errors.append(f"{name}: empty layer {layer}")
+        if pc.count_distinct(table["id"]).as_py() != len(table):
+            errors.append(f"{name}: an ID is in both layers or repeated")
+        ids[name] = table
+        record[name] = entry
+    nodes = ids["africa_roads_nodes"]["id"]
+    edges = ids["africa_roads_edges"]
+    for endpoint in ("from_id", "to_id"):
+        missing = pc.sum(pc.invert(pc.is_in(edges[endpoint], value_set=nodes))).as_py()
+        record[f"unresolved_{endpoint}"] = missing
+        if missing:
+            errors.append(f"road datasets: {missing} unresolved {endpoint} endpoints")
+    with database(package / "africa_roads_network.gpkg") as connection:
+        gpkg_edges = connection.execute("SELECT count(*) FROM edges").fetchone()[0]
+    if gpkg_edges != record["africa_roads_edges"]["core"]["rows"]:
+        errors.append("road datasets: core layer differs from africa_roads_network.gpkg")
 
 
 def main():
@@ -196,6 +242,7 @@ def main():
                 record["rows"] = sum(1 for _ in reader)
                 if record["missing_columns"] or record["rows"] == 0:
                     report["errors"].append(f"{name}: empty table or missing columns")
+    check_road_datasets(args.package, report)
     multimodal = args.package / "africa_multimodal.gpkg"
     if multimodal.exists():
         with database(multimodal) as connection:

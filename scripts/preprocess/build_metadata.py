@@ -70,6 +70,8 @@ ADDED_EDGES = [
     ("IWW", "to_waterbody", "water body name", "water body of the final point"),
     ("Roads", "access_for", "facility IDs separated by '/'",
      "airports/ports whose OSM-area access path added this edge to the network"),
+    ("Roads", "layer", "core/minor",
+     "partition of the road datasets africa_roads_edges/ and africa_roads_nodes/"),
     *[
         ("Roads", f"{kind}_{stat}_usd", "number (USD, 2025 prices)", text)
         for kind, text in (
@@ -151,10 +153,26 @@ SCOPE_AND_METHODS = [
     ("Country attribution", "Every mode uses one boundary layer: USGS Africa ADM0 "
      "(Western Sahara whole), Mayotte as MYT, then Natural Earth for non-African "
      "countries. ISO3 codes, e.g. ESP for the Canaries, PRT for Madeira."),
-    ("Roads", "OSM motorway, trunk, primary, secondary and tertiary roads (incl. "
-     "link roads), plus lower-class access paths to points of interest and to "
-     "airports/ports; corridor waypoint pairs are routed on the full OSM topology "
-     "(lower classes penalised) and the routes added."),
+    ("Roads", "Core layer (africa_roads_network.gpkg, and layer=core of the road "
+     "datasets): OSM motorway, trunk, primary, secondary and tertiary roads (incl. "
+     "link roads); the whole OSM road network of Cabo Verde, Sao Tome and Principe, "
+     "Comoros, Mauritius, Seychelles, Saint Helena/Ascension/Tristan da Cunha, "
+     "Reunion, Mayotte, the Canary Islands and Madeira; the shortest path from each "
+     "city, port, airport and rail station to those roads; access paths to "
+     "airports/ports; and corridor routes (all six corridor workbooks routed on the "
+     "full topology, lower classes penalised)."),
+    ("Roads: minor layer", "africa_roads_edges/ and africa_roads_nodes/ are GeoParquet "
+     "datasets partitioned on layer=core|minor. minor holds every other edge and node "
+     "of the OSM road topology (13 highway classes and their links; no footways or "
+     "paths), in the same columns as core, with component, corridor_name, access_for "
+     "and the cost columns null. Core and minor share no edge or node; appending "
+     "minor to core gives the full routable network with no further joins. Filter "
+     "with from_iso3/to_iso3 (edges) or iso3 (nodes)."),
+    ("Roads: surface", "paved, material and asset_type come from the OSM surface tag: "
+     "asphalt/concrete/paved are paved; no tag means paved for motorway, trunk and "
+     "primary; 'unpaved' is material gravel; other values are kept as the material. "
+     "lanes: the lanes tag, else 2 (motorway/trunk/primary) or 1; over 8 is treated "
+     "as a tagging error and set to the default."),
     ("Railways", "Pinned trg-rail base network plus project lines; Isaka-Kigali-"
      "Gitega, East Africa SGR, Togo, Kinshasa-Ilebo and Tanzania SGR geometries are "
      "recovered from the v3 legacy network; authored deletions, status edits and "
@@ -177,7 +195,8 @@ SCOPE_AND_METHODS = [
 COSTS = [
     ("Files", "africa_corridors_costs.csv (per corridor; an edge shared by several "
      "corridors counts once in each), africa_rails_costs.csv (per line and status), "
-     "and cost columns on every road edge."),
+     "and cost columns on every core road edge (null on the minor layer: the cost "
+     "workbooks have no rates for classes below tertiary)."),
     ("Status", "PROVISIONAL: the cost workbooks cite sources only by codes 1-5."),
     ("Prices", "USD at 2025 prices, escalated with the US BEA GDP implicit price "
      "deflator (FRED A191RD3A086NBEA): 2020->2025 x1.223, 2010->2025 x1.438. "
