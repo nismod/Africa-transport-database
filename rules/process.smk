@@ -126,132 +126,6 @@ rule ports_new_merge:
         """
 
 
-rule merged_points_v2:
-    """Merge USGS, global and corridor port points, add ISO3 codes."""
-    input:
-        script=f"{PREPROCESS}/Merged points-v2.py",
-        usgs_ports=USGS_PORTS,
-        global_ports=f"{INCOMING}/verschuur_2022_global_ports/Network/nodes_maritime.gpkg",
-        corridor_db=CORRIDOR_DB,
-        world_boundaries=NE_110M_COUNTRIES,
-    output:
-        merged_gpkg=f"{DATA}/merged_with_iso2.gpkg",
-        merged_csv=f"{DATA}/merged_with_iso2.csv",
-        non_intersected_gpkg=f"{DATA}/non_intersected_from_merged.gpkg",
-        non_intersected_csv=f"{DATA}/non_intersected_from_merged.csv",
-    shell:
-        """
-        python "{input.script}" \
-            --usgs-ports "{input.usgs_ports}" \
-            --global-ports "{input.global_ports}" \
-            --corridor-db "{input.corridor_db}" \
-            --world-boundaries "{input.world_boundaries}" \
-            --output-merged-gpkg "{output.merged_gpkg}" \
-            --output-merged-csv "{output.merged_csv}" \
-            --output-non-intersected-gpkg "{output.non_intersected_gpkg}" \
-            --output-non-intersected-csv "{output.non_intersected_csv}"
-        """
-
-
-rule sample_code_from_ports_africa:
-    """Attach the non-intersected port points to the Africa port network."""
-    input:
-        utils="src/aftdb/utils.py",
-        script=f"{PREPROCESS}/sample_code_from_ports_africa.py",
-        africa_ports=f"{PREPARATION}/ports/africa_ports.gpkg",
-        non_intersected=f"{DATA}/non_intersected_from_merged.gpkg",
-    output:
-        modified=f"{DATA}/africa_ports_modified.gpkg",
-    shell:
-        """
-        python "{input.script}" \
-            --africa-ports "{input.africa_ports}" \
-            --non-intersected "{input.non_intersected}" \
-            --output-modified "{output.modified}"
-        """
-
-
-rule add_id:
-    """Fill in node_id, name and ISO3 for the merged port nodes."""
-    input:
-        script=f"{PREPROCESS}/Add ID.py",
-        non_intersected=f"{DATA}/non_intersected_from_merged.gpkg",
-        modified_ports=f"{DATA}/africa_ports_modified.gpkg",
-        world_boundaries=NE_110M_COUNTRIES,
-        merged_csv=f"{DATA}/merged_with_iso2.csv",
-    output:
-        output_gpkg=f"{DATA}/output.gpkg",
-    shell:
-        """
-        python "{input.script}" \
-            --non-intersected "{input.non_intersected}" \
-            --modified-ports "{input.modified_ports}" \
-            --world-boundaries "{input.world_boundaries}" \
-            --merged-csv "{input.merged_csv}" \
-            --output-output-gpkg "{output.output_gpkg}"
-        """
-
-
-rule economic:
-    """Join port weight, value and utilisation statistics to the merged ports.
-    """
-    input:
-        script=f"{PREPROCESS}/economic.py",
-        usgs_ports=USGS_PORTS,
-        ports_weight=f"{INCOMING}/verschuur_2022_global_ports/Port_statistics/port_locations_weight.csv",
-        ports_value=f"{INCOMING}/verschuur_2022_global_ports/Port_statistics/port_locations_value.csv",
-        ports_utilization=f"{PREPARATION}/ports/port_utilization.csv",
-        merged_csv=f"{DATA}/merged_with_iso2.csv",
-    output:
-        weightvalues=f"{DATA}/ports_weightvalues.csv",
-        merged2=f"{DATA}/merged2.csv",
-        results=f"{DATA}/economic results2.csv",
-        missing_coords=f"{DATA}/missing_coords.csv",
-    shell:
-        """
-        python "{input.script}" \
-            --usgs-ports "{input.usgs_ports}" \
-            --ports-weight "{input.ports_weight}" \
-            --ports-value "{input.ports_value}" \
-            --ports-utilization "{input.ports_utilization}" \
-            --merged-csv "{input.merged_csv}" \
-            --output-weightvalues "{output.weightvalues}" \
-            --output-merged2 "{output.merged2}" \
-            --output-results "{output.results}" \
-            --output-missing-coords "{output.missing_coords}"
-        """
-
-
-rule port_cargo_attributes:
-    """Derive traded commodities and annual capacities per port."""
-    input:
-        script=f"{PREPROCESS}/port_cargo_attributes.py",
-        port_matches=f"{PREPARATION}/ports/all_ports_matches.xlsx",
-        corridor_db=CORRIDOR_DB,
-        usgs_ports=USGS_PORTS,
-        global_network=f"{DATA}/infrastructure/global_maritime_network.gpkg",
-        port_utilisation=f"{PREPARATION}/ports/port_utilization.csv",
-    output:
-        vessel_capacities=f"{DATA}/port_statistics/port_vessel_types_and_capacities.csv",
-        commodities=f"{DATA}/port_statistics/port_known_commodities_traded.csv",
-    shell:
-        """
-        python "{input.script}" \
-            --port-matches "{input.port_matches}" \
-            --corridor-db "{input.corridor_db}" \
-            --usgs-ports "{input.usgs_ports}" \
-            --global-network "{input.global_network}" \
-            --port-utilisation "{input.port_utilisation}" \
-            --output-vessel-capacities "{output.vessel_capacities}" \
-            --output-commodities "{output.commodities}"
-        """
-
-
-# ---------------------------------------------------------------------------
-# railways
-# ---------------------------------------------------------------------------
-
-
 rule rail_data_cleaning:
     """Build project intermediates in working data, then merge the rail network."""
     input:
@@ -736,30 +610,6 @@ rule corridors_costs:
         """
 
 
-rule stats_rail_roads:
-    """Summarise rail length by status and road length by corridor/surface."""
-    input:
-        script=f"{PREPROCESS}/stats_rail_roads.py",
-        road_edges=f"{DATA}/infrastructure/africa_roads_edges_FINAL.geoparquet",
-        rail_network=f"{DATA}/infrastructure/africa_railways_network.gpkg",
-    output:
-        rail_stats=f"{DATA}/infrastructure/rail_stats.csv",
-        paved_stats=f"{DATA}/infrastructure/paved_stats2.csv",
-    shell:
-        """
-        python "{input.script}" \
-            --road-edges "{input.road_edges}" \
-            --rail-network "{input.rail_network}" \
-            --output-rail-stats "{output.rail_stats}" \
-            --output-paved-stats "{output.paved_stats}"
-        """
-
-
-# ---------------------------------------------------------------------------
-# airports
-# ---------------------------------------------------------------------------
-
-
 rule airport_network:
     """Create the initial route network from World Bank points and flows."""
     input:
@@ -817,28 +667,6 @@ rule ourairports_data_layer:
 # ---------------------------------------------------------------------------
 # inland waterways
 # ---------------------------------------------------------------------------
-
-
-rule inland_waterways_cleaning:
-    """Build the inland waterway network from IWW ports, lakes and rivers."""
-    input:
-        utils="src/aftdb/utils.py",
-        script=f"{PREPROCESS}/inland_waterways_cleaning.py",
-        iww_ports=f"{PREPARATION}/IWW_ports/africa_IWW_ports.xlsx",
-        congo_rivers=f"{INCOMING}/IWW_ports/edges_port_IWW_af.gpkg",
-        south_sudan=f"{INCOMING}/IWW_ports/hotosm_ssd_waterways.gpkg",
-        africa_adm0=AFRICA_ADM0,
-    output:
-        network=f"{DATA}/infrastructure/africa_iww_network_uncurated.gpkg",
-    shell:
-        """
-        python "{input.script}" \
-            --iww-ports "{input.iww_ports}" \
-            --congo-rivers "{input.congo_rivers}" \
-            --south-sudan "{input.south_sudan}" \
-            --africa-adm0 "{input.africa_adm0}" \
-            --output-network "{output.network}"
-        """
 
 
 rule iww_rivers:
@@ -931,27 +759,6 @@ rule multi_modal_edges_creation:
             --road-nodes "{input.road_nodes}" \
             --access-links "{input.access_links}" \
             --output-multimodal "{output.multimodal}"
-        """
-
-
-rule data_checks:
-    """Reduce the multi-modal edge layer to the published set of columns.
-
-    The script reads and rewrites
-
-        {DATA}/infrastructure/africa_multimodal.gpkg
-
-    Needs to be named something different as input and output, order needs confirming.
-    """
-    input:
-        script=f"{PREPROCESS}/data_checks.py",
-        # multimodal=f"{DATA}/infrastructure/africa_multimodal.gpkg",
-    output:
-        multimodal=f"{DATA}/infrastructure/africa_multimodal.gpkg",
-    shell:
-        """
-        python "{input.script}" \
-            --multimodal "{output.multimodal}"
         """
 
 

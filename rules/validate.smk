@@ -147,26 +147,11 @@ rule plot_heigit_bar_charts:
         """
 
 
-rule port_maps_validation:
-    """Cluster-compare the maritime port database against CIA port counts."""
-    input:
-        script=f"{MAPS_AND_STATS}/validation.py",
-        ports=f"{DATA}/Validation sets/ports.csv",
-    output:
-        clusters=f"{DATA}/Validation sets/port_cluster_comparison_k3.csv",
-    shell:
-        """
-        python "{input.script}" \
-            --ports "{input.ports}" \
-            --output-clusters "{output.clusters}"
-        """
-
-
 rule plot_multi_modal_proximity:
     """Histogram of multi-modal link lengths by connection type."""
     input:
         script=f"{PLOT}/multi_proximity_plot.py",
-        multimodal=f"{DATA}/infrastructure/africa_multimodal.gpkg",
+        multimodal=f"{DATA}/infrastructure/africa_multimodal_withsources.gpkg",
     output:
         figure=f"{FIGURES}/multi_modal_proximity.png",
     shell:

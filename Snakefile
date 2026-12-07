@@ -96,12 +96,3 @@ include: "rules/process.smk"
 include: "rules/validate.smk"
 include: "rules/plot.smk"
 include: "rules/package.smk"
-
-
-# Some files are written by more than one script, because the scripts were
-# written to be run in sequence and each one refines the previous result. These
-# ruleorder directives record the intended order - the preferred (left-most)
-# rule is the one that writes the file last in the pipeline.
-#
-# Road cleanup and processing have separate outputs and explicit dependencies.
-ruleorder: africa_inland_waterways > inland_waterways_cleaning
