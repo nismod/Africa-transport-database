@@ -16,8 +16,10 @@ dependencies:
   - networkx
   - numpy
   - pandas
+  - pip
   - pip:
       - -e .
+      - snakemake
   - pyrosm
   - python-igraph
   - quackosm
@@ -28,3 +30,6 @@ dependencies:
   - shapely
   - snkit
   - tqdm
+  - pyogrio
+  - requests
+
