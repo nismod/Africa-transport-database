@@ -35,7 +35,7 @@ MAPS_AND_STATS = "scripts/stats"
 # plot_africa_basemap2(), plot_global_basemap() and plot_ccg_basemap().
 BASEMAP_COUNTRIES = f"{INCOMING}/natural_earth/ne_10m_admin_0_countries.shp"
 BASEMAP_LAKES = f"{INCOMING}/natural_earth/ne_10m_lakes.shp"
-COUNTRY_CODES = f"{INCOMING}/natural_earth/country_codes.csv"
+COUNTRY_CODES = f"{PREPARATION}/admin_boundaries/ccg_country_codes.csv"
 
 # Frequently reused source datasets.
 AFRICA_ADM0_USGS = (

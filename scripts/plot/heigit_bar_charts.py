@@ -123,21 +123,17 @@ def plot_clustered_stacked(
 @click.command()
 @click.option("--validation", required=True, type=click.Path(exists=True))
 @click.option("--country-codes", required=True, type=click.Path(exists=True))
-@click.option("--rails", required=True, type=click.Path(exists=True))
 @click.option("--output-comparison", required=True, type=click.Path())
 @click.option("--output-differences-csv", required=True, type=click.Path())
 @click.option("--output-differences", required=True, type=click.Path())
-@click.option("--output-rail-comparisons", required=True, type=click.Path())
 def main(
     validation,
     country_codes,
-    rails,
     output_comparison,
     output_differences_csv,
     output_differences,
-    output_rail_comparisons,
 ):
-    """Bar charts comparing this database against HeiGIT and rail references"""
+    """Bar charts comparing database road surfaces against HeiGIT"""
     make_plot = True
     if make_plot is True:
         multiply_factor = 0.001
@@ -155,7 +151,7 @@ def main(
 
         fig, ax = plt.subplots(1, 1, figsize=(18, 9), dpi=500)
         data_df = pd.read_csv(results_file)
-        country_name = pd.read_excel(country_codes)[
+        country_name = pd.read_csv(country_codes)[
             ["country_name_full", "iso_3digit_alpha"]
         ]
         country_name.rename(columns={"iso_3digit_alpha": iso_column}, inplace=True)
@@ -222,37 +218,6 @@ def main(
         plt.grid()
         plt.tight_layout()
         save_fig(output_differences)
-        plt.close()
-
-    make_plot = True
-    if make_plot is True:
-        results_file = rails
-        multiply_factor = 1.0
-        rail_columns = [["CIA"], ["WorldPop Review"], ["Railway network database "]]
-        rail_colors = [["#41b6c4"], ["#99d8c9"], ["#014636"]]
-        rail_labels = [["CIA"], ["WorldPop Review"], ["Our database"]]
-        fig, ax = plt.subplots(1, 1, figsize=(18, 9), dpi=500)
-        data_df = pd.read_excel(results_file, sheet_name="lengths")
-        data_df = data_df.sort_values(by="Country", ascending=True)
-        dfall = []
-        for rt in rail_columns:
-            df = data_df[["Country"] + rt]
-            df[rt] = multiply_factor * df[rt]
-            dfall.append(df.set_index(["Country"]))
-        ax = plot_clustered_stacked(
-            fig,
-            ax,
-            dfall,
-            rail_colors,
-            labels=rail_labels,
-            ylabel="Railways length (km)",
-            H=None,
-            legend_title="$\\bf{Railways \\, data \\, sources}$",
-            title="CIA vs Worlpop Review vs Our database - Length comparisons between railways",
-        )
-        plt.grid()
-        plt.tight_layout()
-        save_fig(output_rail_comparisons)
         plt.close()
 
 

@@ -322,28 +322,6 @@ rule download_global_port_supply_chains:
         """
 
 
-rule download_global_mine_polygons:
-    """Tang and Werner 2023 global mining footprint polygons, from Zenodo.
-
-    https://doi.org/10.5281/zenodo.7894216
-    """
-    output:
-        polygons=f"{INCOMING}/tang_2023_mines/74548_projected polygons.shp",
-    params:
-        record="7894216",
-    shell:
-        """
-        dir="$(dirname "{output.polygons}")"
-        cd "$dir"
-        zenodo_get -w links.txt --record={params.record}
-        wget --content-disposition -i links.txt
-        """
-
-# PortWatch is available through ArcGIS Hub site.
-PORTWATCH_DOWNLOAD = "https://hub.arcgis.com/api/v3/datasets"
-PORTWATCH_PORTS_ITEM = "acc668d199d1472abaaf2467133d4ca4_0"
-PORTWATCH_DAILY_ITEM = "83b1bbc7b3354c5fb1f40673bb8f852e_0"
-
 rule download_portwatch_ports:
     """IMF PortWatch port locations and daily port activity. https://portwatch.imf.org/
 
@@ -374,7 +352,6 @@ rule download_portwatch_ports:
         rm "{params.folder}/ports.zip"
         curl -fsSL "{params.daily_url}" -o "{output.daily}"
         """
-
 
 
 rule download_ourairports:
@@ -414,8 +391,7 @@ rule download_world_bank_global_airports:
 
     https://datacatalog.worldbank.org/search/dataset/0038117/Global-Airports
 
-    - Towards {DATA}/infrastructure/africa_airport_network.gpkg
-    - TODO build network
+    Read by airport_network.
     """
     output:
         csv=f"{INCOMING}/world_bank_2023_airports/airport_volume_airport_locations.csv",
@@ -423,10 +399,12 @@ rule download_world_bank_global_airports:
     shell:
         """
         dir="$(dirname "{output.csv}")"
-        cd $dir
-        wget https://datacatalogfiles.worldbank.org/ddh-published/0038117/2/DR0046411/airport_volume_airport_locations.csv
-        wget https://datacatalogfiles.worldbank.org/ddh-published/0038117/2/DR0046413/airport_flows.zip
-        unzip airport_flows.zip
+        mkdir -p "$dir"
+        curl -fsSL -o "{output.csv}" \
+            https://datacatalogfiles.worldbank.org/ddh-published/0038117/2/DR0046411/airport_volume_airport_locations.csv
+        curl -fsSL -o "$dir/airport_flows.zip" \
+            https://datacatalogfiles.worldbank.org/ddh-published/0038117/2/DR0046413/airport_flows.zip
+        unzip -o "$dir/airport_flows.zip" -d "$dir"
         """
 
 

@@ -23,6 +23,7 @@ SOURCES = {
     "ports/all_ports_matches.xlsx": "incoming_data/ports/all_ports_matches.xlsx",
     "ports/port_utilization.csv": "incoming_data/Global port supply-chains/Port_statistics/Port_statistics/port_utilization.csv",
     "admin_boundaries/un_pop_df.gpkg": "processed_data/admin_boundaries/un_urban_population/un_pop_df.gpkg",
+    "admin_boundaries/ccg_country_codes.csv": "processed_data/admin_boundaries/ccg_country_codes.csv",
     "IWW_ports/africa_IWW_ports.xlsx": "incoming_data/IWW_ports/africa_IWW_ports.xlsx",
     "costs/Roads_Costs.xlsx": "incoming_data/Roads_Costs.xlsx",
     "costs/Rail_Costs.xlsx": "incoming_data/Rail_Costs.xlsx",
