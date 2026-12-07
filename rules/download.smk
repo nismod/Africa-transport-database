@@ -105,7 +105,6 @@ rule download_natural_earth:
 # - Extract Africa from full planet
 # - Every weekly planet snapshot since 2013 is kept; Geofabrik keeps 90 days.
 OSM_PLANET_BUCKET = "osm-planet-eu-central-1"
-GEOFABRIK_URL = "https://download.geofabrik.de"
 
 
 rule download_osm_planet:
@@ -165,29 +164,6 @@ rule osm_extract_africa:
             --overwrite \
             --output "{output.pbf}" \
             "{input.planet}"
-        """
-
-
-rule download_geofabrik_egypt_shapefiles:
-    """OpenStreetMap Egypt, via Geofabrik https://download.geofabrik.de/
-
-    - Download manually if Geofabrik is returning errors (it can be slow/down)
-    - Consider - extract Egypt waterways from OSM Africa
-    - see docs at http://download.geofabrik.de/osm-data-in-gis-formats-free.pdf
-    - osmium tag filter: "w/waterway=river,stream,canal,drain"
-
-    """
-    output:
-        waterways=f"{INCOMING}/osm/egypt-latest-free.shp/gis_osm_waterways_free_1.shp",
-    params:
-        url=f"{GEOFABRIK_URL}/africa/egypt-latest-free.shp.zip",
-        folder=f"{INCOMING}/osm/egypt-latest-free.shp",
-    shell:
-        """
-        mkdir -p "{params.folder}"
-        curl -fsSL "{params.url}" -o "{params.folder}/egypt-latest-free.shp.zip"
-        unzip -o -q "{params.folder}/egypt-latest-free.shp.zip" -d "{params.folder}"
-        rm "{params.folder}/egypt-latest-free.shp.zip"
         """
 
 
@@ -322,27 +298,21 @@ rule download_global_port_supply_chains:
         """
 
 
+# PortWatch is available through ArcGIS Hub site.
+PORTWATCH_DOWNLOAD = "https://hub.arcgis.com/api/v3/datasets"
+PORTWATCH_PORTS_ITEM = "acc668d199d1472abaaf2467133d4ca4_0"
+
+
 rule download_portwatch_ports:
-    """IMF PortWatch port locations and daily port activity. https://portwatch.imf.org/
+    """IMF PortWatch port locations. https://portwatch.imf.org/
 
-    PortWatch publishes the port point layer and a daily activity table; the three
-    "average_2019-2024" tables are aggregates of the daily table.
-
-    Download:
-    - Ports.shp
-    - daily_port_activity.csv
-
-    TODO process:
-    - port_calls_average_2019-2024.csv
-    - port_capacity_called_average_2019-2024.csv
-    - port_turn_around_time_average_2019-2024.csv
+    The three "average_2019-2024" port statistics tables are staged in the
+    preparation bundle (aggregates of PortWatch's daily port activity).
     """
     output:
         ports=f"{INCOMING}/portwatch/Ports.shp",
-        daily=f"{INCOMING}/portwatch/daily_port_activity.csv",
     params:
         ports_url=f"{PORTWATCH_DOWNLOAD}/{PORTWATCH_PORTS_ITEM}/downloads/data?format=shp&spatialRefId=4326&where=1%3D1",
-        daily_url=f"{PORTWATCH_DOWNLOAD}/{PORTWATCH_DAILY_ITEM}/downloads/data?format=csv&spatialRefId=4326&where=1%3D1",
         folder=f"{INCOMING}/portwatch",
     shell:
         """
@@ -350,7 +320,6 @@ rule download_portwatch_ports:
         curl -fsSL "{params.ports_url}" -o "{params.folder}/ports.zip"
         unzip -o -q -j "{params.folder}/ports.zip" -d "{params.folder}"
         rm "{params.folder}/ports.zip"
-        curl -fsSL "{params.daily_url}" -o "{output.daily}"
         """
 
 
@@ -483,37 +452,5 @@ rule gadm_continents:
         boundaries.to_file(output.boundaries, driver="GPKG")
 
 
-# OpenStreetMap Waterways for Africa, a hosted feature layer on the Africa
-# Geoportal. Esri refresh it from OSM, so it is not a pinned input.
-AFRICA_GEOPORTAL_DOWNLOAD = "https://www.africageoportal.com/api/download/v1/items"
-AFRICA_WATERWAYS_ITEM = "82232d0415c04e7086414dff7eb1310f"
 
 
-rule download_osm_waterways_africa:
-    """OpenStreetMap Waterways for Africa, from the Africa Geoportal.
-
-    https://www.africageoportal.com/datasets/82232d0415c04e7086414dff7eb1310f_0/about
-
-    TODO: convert from OSM pbf export
-    """
-    output:
-        waterways=f"{INCOMING}/osm/osm_waterways_africa.geojson",
-    params:
-        url=f"{AFRICA_GEOPORTAL_DOWNLOAD}/{AFRICA_WATERWAYS_ITEM}/geojson?layers=0",
-    shell:
-        """
-        curl -fsSL "{params.url}" -o "{output.waterways}"
-        """
-
-
-rule convert_osm_waterways_africa:
-    """Write the waterways out as the geoparquet the workflow reads."""
-    input:
-        script=f"{PREPROCESS}/convert_vector_format.py",
-        geojson=f"{INCOMING}/osm/osm_waterways_africa.geojson",
-    output:
-        geoparquet=f"{INCOMING}/osm/osm_waterways_africa.geoparquet",
-    shell:
-        """
-        gdal vector convert {input.geojson} {output.geoparquet} --output-format Parquet
-        """

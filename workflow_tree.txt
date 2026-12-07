@@ -2,9 +2,6 @@ Files named by the rules in Snakefile. Paths set by config.template.json.
 Regenerate with: python tools/workflow_tree.py
 
 incoming
-├── africa-station-google-points
-│   ├── location_proximity_final.gpkg
-│   └── stations_with_google_api_points.csv
 ├── africa_corridor_developments
 │   └── AfricanDevelopmentCorridorDatabase2022.gpkg
 ├── africa_rail_network
@@ -20,7 +17,6 @@ incoming
 │   ├── africa_airports_ourairport.gpkg
 │   └── airports.csv
 ├── natural_earth
-│   ├── country_codes.csv
 │   ├── ne_10m_admin_0_countries.cpg
 │   ├── ne_10m_admin_0_countries.dbf
 │   ├── ne_10m_admin_0_countries.prj
@@ -38,6 +34,7 @@ incoming
 │   └── ne_110m_admin_0_countries.shx
 ├── opsis_aftdb_preparation
 │   ├── admin_boundaries
+│   │   ├── ccg_country_codes.csv
 │   │   └── un_pop_df.gpkg
 │   ├── corridors
 │   │   ├── road_corridors.xlsx
@@ -55,42 +52,30 @@ incoming
 │   │   ├── port_calls_average_2019-2024.csv
 │   │   ├── port_capacity_called_average_2019-2024.csv
 │   │   └── port_turn_around_time_average_2019-2024.csv
-│   ├── rail_projects
-│   │   ├── 17D.1.gpkg
-│   │   ├── eastafrica_lines.gpkg
-│   │   ├── guinea_rail.shp
-│   │   ├── isaka_kigali_gitega_lines.gpkg
-│   │   ├── kinsasha_rail.gpkg
-│   │   ├── tanzania_sgr_lines.gpkg
-│   │   ├── Team.gpkg
-│   │   └── togo_lines.gpkg
-│   └── suez
-│       └── suez_canal_ids.csv
+│   └── rail_projects
+│       ├── 17D.1.gpkg
+│       ├── eastafrica_lines.gpkg
+│       ├── guinea_rail.shp
+│       ├── isaka_kigali_gitega_lines.gpkg
+│       ├── kinsasha_rail.gpkg
+│       ├── tanzania_sgr_lines.gpkg
+│       ├── Team.gpkg
+│       └── togo_lines.gpkg
 ├── osm
-│   ├── egypt-latest-free.shp
-│   │   ├── gis_osm_waterways_free_1.shp
-│   │   └── suez_canal_network.gpkg
 │   ├── africa-20260928.osm.pbf
 │   ├── africa-roads-20260928.osm.pbf
 │   ├── africa-transport-areas-20260928.osm.pbf
+│   ├── africa-waterways-20260928.osm.pbf
 │   ├── africa.geojson
-│   ├── osm_waterways_africa.geojson
-│   ├── osm_waterways_africa.geoparquet
 │   └── planet-20260928.osm.pbf
 ├── portwatch
-│   ├── daily_port_activity.csv
 │   └── Ports.shp
 ├── randhawa_2025_road_surface
 │   └── heigit_{iso3}_roadsurface_lines.gpkg
-├── tang_2023_mines
-│   ├── 74548 mine polygons
-│   │   └── 74548_projected.shp
-│   └── 74548_projected polygons.shp
 ├── usgs_2021_africa
 │   ├── a. Africa_GIS Shapefiles
-│   │   ├── AFR_Mineral_Facilities.shp
-│   │   │   └── AFR_Mineral_Facilities.shp
 │   │   ├── AFR_Infra_Transport_Ports.shp
+│   │   ├── AFR_Mineral_Facilities.shp
 │   │   └── AFR_Political_ADM0_Boundaries.shp
 │   └── Africa_GIS Supporting Data.zip
 ├── verschuur_2022_global_ports
@@ -99,17 +84,15 @@ incoming
 │   └── Port_statistics
 │       ├── port_locations_value.csv
 │       └── port_locations_weight.csv
-├── world_bank_2023_airports
-│   ├── airport_flows.shp
-│   └── airport_volume_airport_locations.csv
-└── Randhawaetal_2025_Locations
+└── world_bank_2023_airports
+    ├── airport_flows.shp
+    └── airport_volume_airport_locations.csv
 
 data
 ├── admin_boundaries
-│   ├── gadm36_levels_gpkg
-│   │   ├── gadm36_levels.gpkg
-│   │   └── gadm36_levels_continents.gpkg
-│   └── country_codes.xlsx
+│   └── gadm36_levels_gpkg
+│       ├── gadm36_levels.gpkg
+│       └── gadm36_levels_continents.gpkg
 ├── boundaries
 │   └── africa_adm0.gpkg
 ├── infrastructure
@@ -157,10 +140,13 @@ data
 │   ├── africa_network_nodes.geoparquet
 │   ├── africa_river_edges.geoparquet
 │   └── africa_river_nodes.geoparquet
+├── maritime
+│   └── suez_canal_network.gpkg
 ├── metadata
 │   └── METADATA.xlsx
 ├── osm
-│   └── africa_transport_areas.geoparquet
+│   ├── africa_transport_areas.geoparquet
+│   └── africa_waterways.geoparquet
 ├── rail_projects
 │   ├── conakry-kankan_railway.gpkg
 │   ├── east_africa_railway.gpkg
@@ -182,9 +168,8 @@ data
         └── {filename,(?:africa_roads_network\.gpkg|africa_railways_network\.gpkg|africa_maritime_network\.gpkg|africa_iww_network\.gpkg|africa_airport_network\.gpkg|africa_multimodal\.gpkg|africa_airport_ourairport\.gpkg|africa_corridors_costs\.csv|africa_rails_costs\.csv|METADATA\.xlsx)}
 
 results
-├── africa-station-google-points
-│   └── location_proximity_final.gpkg
 ├── facility-anchors.csv
+├── iww-waterways.json
 ├── merged_validation_datasets.csv
 ├── merged_validation_datasets.parquet
 ├── merged_validation_datasets_corrected.csv
@@ -194,7 +179,6 @@ results
 ├── rail-connectivity-gaps-watch.csv
 ├── rail-connectivity-gaps.csv
 ├── rail-connectivity-joins.csv
-├── rails.xlsx
 ├── road-corridor-connectivity.json
 ├── road-corridor-legs.csv
 ├── road-corridor-primary-routing.csv
@@ -207,8 +191,6 @@ figures
 ├── IWW_and_ports.png
 ├── multi_modal_proximity.png
 ├── ports_with_edges_last.png
-├── rail_comparisons.png
-├── rail_facility_proximity.png
 ├── rail_hist_cap_withgrid.png
 ├── rail_test_facility.png
 ├── rail_test_gauge.png
@@ -234,8 +216,7 @@ scripts
 │   ├── africa_maps_roads.py
 │   ├── africa_maps_roads_corridors.py
 │   ├── heigit_bar_charts.py
-│   ├── multi_proximity_plot.py
-│   └── rail_location_proximity_plot.py
+│   └── multi_proximity_plot.py
 ├── preprocess
 │   ├── africa_boundaries.py
 │   ├── africa_extent.py
@@ -244,12 +225,10 @@ scripts
 │   ├── airports_data_cleaning.py
 │   ├── apply_manual_edits.py
 │   ├── build_metadata.py
-│   ├── convert_vector_format.py
 │   ├── corridors_costs.py
 │   ├── costs_columns.py
 │   ├── extract_suez.py
 │   ├── facility_access.py
-│   ├── google_api_matches.py
 │   ├── heigit_check.py
 │   ├── iww_ports.py
 │   ├── iww_rivers.py
@@ -258,6 +237,7 @@ scripts
 │   ├── osm_road_network.py
 │   ├── osm_road_references.py
 │   ├── osm_transport_areas.py
+│   ├── osm_waterways.py
 │   ├── ourairports_data_layer.py
 │   ├── ports_data_cleaning.py
 │   ├── ports_new_merge.py

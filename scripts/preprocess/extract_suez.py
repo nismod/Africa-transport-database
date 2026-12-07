@@ -10,20 +10,22 @@ from aftdb.utils import components, create_network_from_nodes_and_edges
 
 tqdm.pandas()
 
+SUEZ_NAMES = {"قناة السويس", "قناة السويس الجديدة", "Suez Canal", "New Suez Canal"}
+
 
 @click.command()
 @click.option("--waterways", required=True, type=click.Path(exists=True))
-@click.option("--suez-ids", required=True, type=click.Path(exists=True))
 @click.option("--global-ports", required=True, type=click.Path(exists=True))
 @click.option("--output-network", required=True, type=click.Path())
-def main(waterways, suez_ids, global_ports, output_network):
+def main(waterways, global_ports, output_network):
     """Turn the Suez Canal OpenStreetMap waterways into a topological network"""
-    # Read the OSM data and the suez canal IDs
-    waterways_df = gpd.read_file(waterways)
-    waterways_df["osm_id"] = waterways_df["osm_id"].astype(int)
-    suez_ids = pd.read_csv(suez_ids)
-    suez_ids = [int(n) for n in suez_ids["osm_id"].values.tolist()]
-    suez_canal = waterways_df[waterways_df["osm_id"].isin(suez_ids)]
+    # Canal ways named as the Suez Canal or the New Suez Canal. The explicit
+    # names leave out the separately named freshwater (Ismailia) canal.
+    waterways_df = gpd.read_parquet(waterways)
+    names = waterways_df["name"].isin(SUEZ_NAMES) | waterways_df["name_en"].isin(SUEZ_NAMES)
+    suez_canal = waterways_df[(waterways_df["waterway"] == "canal") & names]
+    if suez_canal.empty:
+        raise click.ClickException("No OSM canal ways named as the Suez Canal")
     # Convert to a topological network
     network = create_network_from_nodes_and_edges(None, suez_canal, "water")
     edges, nodes = components(

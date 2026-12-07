@@ -37,6 +37,21 @@ rule osm_transport_areas:
         """
 
 
+rule osm_waterways:
+    """Extract river and canal ways from the Africa OSM PBF extract."""
+    input:
+        script=f"{PREPROCESS}/osm_waterways.py",
+        pbf=OSM_AFRICA_PBF,
+    output:
+        pbf=temp(f"{INCOMING}/osm/africa-waterways-{OSM_SNAPSHOT}.osm.pbf"),
+        ways=f"{DATA}/osm/africa_waterways.geoparquet",
+    shell:
+        """
+        osmium tags-filter {input.pbf:q} w/waterway=river,canal --overwrite --output {output.pbf:q}
+        python {input.script:q} --pbf {output.pbf:q} --output {output.ways:q}
+        """
+
+
 rule extract_suez:
     """Turn the Suez Canal OSM waterways into a topological network.
 
@@ -46,17 +61,15 @@ rule extract_suez:
     input:
         utils="src/aftdb/utils.py",
         script=f"{PREPROCESS}/extract_suez.py",
-        waterways=f"{INCOMING}/osm/egypt-latest-free.shp/gis_osm_waterways_free_1.shp",
-        suez_ids=f"{PREPARATION}/suez/suez_canal_ids.csv",
+        waterways=f"{DATA}/osm/africa_waterways.geoparquet",
         global_ports=f"{INCOMING}/verschuur_2022_global_ports/Network/nodes_maritime.gpkg",
     output:
         # Layers "nodes" and "edges" are written into the same GeoPackage.
-        network=f"{INCOMING}/osm/egypt-latest-free.shp/suez_canal_network.gpkg",
+        network=f"{DATA}/maritime/suez_canal_network.gpkg",
     shell:
         """
         python "{input.script}" \
             --waterways "{input.waterways}" \
-            --suez-ids "{input.suez_ids}" \
             --global-ports "{input.global_ports}" \
             --output-network "{output.network}"
         """
@@ -79,7 +92,7 @@ rule ports_data_cleaning:
         corridor_db=CORRIDOR_DB,
         africa_adm0=AFRICA_ADM0,
         maritime_edges=f"{PREPARATION}/ports/edges_maritime_corrected.gpkg",
-        suez_network=f"{INCOMING}/osm/egypt-latest-free.shp/suez_canal_network.gpkg",
+        suez_network=f"{DATA}/maritime/suez_canal_network.gpkg",
     output:
         global_network=f"{DATA}/infrastructure/global_maritime_network.gpkg",
         africa_network=f"{DATA}/infrastructure/africa_maritime_network.gpkg",
@@ -124,6 +137,11 @@ rule ports_new_merge:
             --output-global-network "{output.global_network}" \
             --output-africa-network "{output.africa_network}"
         """
+
+
+# ---------------------------------------------------------------------------
+# railways
+# ---------------------------------------------------------------------------
 
 
 rule rail_data_cleaning:
@@ -610,6 +628,11 @@ rule corridors_costs:
         """
 
 
+# ---------------------------------------------------------------------------
+# airports
+# ---------------------------------------------------------------------------
+
+
 rule airport_network:
     """Create the initial route network from World Bank points and flows."""
     input:
@@ -675,17 +698,19 @@ rule iww_rivers:
         utils="src/aftdb/utils.py",
         script=f"{PREPROCESS}/iww_rivers.py",
         helper="src/aftdb/iww.py",
-        waterways=f"{INCOMING}/osm/osm_waterways_africa.geoparquet",
+        waterways=f"{DATA}/osm/africa_waterways.geoparquet",
     output:
         edges=f"{DATA}/iww/africa_river_edges.geoparquet",
         nodes=f"{DATA}/iww/africa_river_nodes.geoparquet",
+        report=f"{RESULTS}/iww-waterways.json",
     threads: 8
     resources:
         mem_mb=32000,
     shell:
         """
         RAYON_NUM_THREADS={threads} python -u {input.script:q} --waterways {input.waterways:q} \
-            --output-river-edges {output.edges:q} --output-river-nodes {output.nodes:q}
+            --output-river-edges {output.edges:q} --output-river-nodes {output.nodes:q} \
+            --output-report {output.report:q}
         """
 
 

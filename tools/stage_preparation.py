@@ -58,7 +58,6 @@ SOURCES = {
         f"rail_projects/guinea_rail.{ext}": f"incoming_data/new_rail_developments/guinea_rail.{ext}"
         for ext in ("shp", "shx", "dbf", "prj", "cpg")
     },
-    "suez/suez_canal_ids.csv": "incoming_data/egypt-latest-free.shp/suez_canal_ids.csv",
 }
 
 
