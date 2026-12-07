@@ -208,5 +208,15 @@
    "end_location": "Farafangana",
    "reason": "Crosses the Masihanaka ferry and duplicates the mp-chain legs (roads review 03, A3)."
   }
- ]
+ ],
+ "ports_kept_separate": [
+  {
+   "source": "usgs",
+   "FeatureUID": "EGp04",
+   "name": "Bur Said",
+   "near": "port192",
+   "why": "USGS Bur Said is 6.2 km from Verschuur port192 (Port Said); kept as its own port, as in v3, and it anchors the Suez Canal link."
+  }
+ ],
+ "ports_kept_separate_help": "Source ports added as new ports even when within the 6.6 km identity distance of a global port. Guard: the build fails if FeatureUID is missing or its name differs."
 }

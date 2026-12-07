@@ -1,5 +1,8 @@
+import json
+
 # (1) Merge three datasets; (2)Add ISO3 (4) extract non_intersected
 import re
+from pathlib import Path
 
 import click
 import geopandas as gpd
@@ -22,15 +25,16 @@ from aftdb.utils import (
 tqdm.pandas()
 
 
-def match_ports(df1, df2, df1_id_column, df2_id_column, cutoff_distance):
-    # Find the nearest ports that match and the ones which do not
-    matches = ckdnearest(df1, df2)
+def match_ports(df1, df2, df1_id_column, df2_id_column, cutoff_distance, keep=()):
+    """Nearest-port matches (geodesic metres) and the ``df1`` rows with no
+    match within ``cutoff_distance``; ``keep`` IDs always count as unmatched."""
+    matches = nearest_join(df1, df2)
     matches = matches.sort_values(by="dist", ascending=True)
     matches["matches"] = np.where(matches["dist"] <= cutoff_distance, "Y", "N")
 
     selection = matches[matches["dist"] <= cutoff_distance]
     selection = selection.drop_duplicates(subset=df2_id_column, keep="first")
-    matched_ids = list(set(selection[df1_id_column].values.tolist()))
+    matched_ids = set(selection[df1_id_column]) - set(keep)
     return matches, df1[~(df1[df1_id_column].isin(matched_ids))]
 
 
@@ -39,7 +43,8 @@ def onshore_first(ports, country_index):
     """``ports`` with ``iso3``/``country`` set, ports inside a country polygon
     first, then offshore ones, each in source order.
 
-    Generated port IDs follow this order, and manual_edits/ refers to them.
+    Generated port IDs follow this order; keeping it keeps the published
+    port IDs the same as v3.
     """
     codes = assign_iso3(ports.geometry, country_index)
     ports = ports.assign(iso3=codes.iso3.to_numpy(), country=codes.country.to_numpy())
@@ -54,6 +59,7 @@ def onshore_first(ports, country_index):
 @click.option("--africa-adm0", required=True, type=click.Path(exists=True))
 @click.option("--maritime-edges", required=True, type=click.Path(exists=True))
 @click.option("--suez-network", required=True, type=click.Path(exists=True))
+@click.option("--authored-edits", required=True, type=click.Path(exists=True))
 @click.option("--scope", "scope_path", required=True, type=click.Path(exists=True))
 @click.option("--output-global-network", required=True, type=click.Path())
 @click.option("--output-africa-network", required=True, type=click.Path())
@@ -64,17 +70,15 @@ def main(
     africa_adm0,
     maritime_edges,
     suez_network,
+    authored_edits,
     scope_path,
     output_global_network,
     output_africa_network,
 ):
     """Match USGS, corridor and global port datasets into the maritime network"""
-    # TODO(decision pending): this port-identity match is still measured in
-    # World Mercator (overstates distance by 1/cos(lat)). Measured
-    # geodesically, USGS "Bur Said" falls within 6.6 km of Port Said and is no
-    # longer added, which shifts every later generated port ID by one.
-    epsg_meters = 3395
-    cutoff_distance = 6600  # Ports within 6.6 km (Mercator) are the same port
+    cutoff_distance = 6600  # Ports within 6.6 km (geodesic) are the same port
+    edits = json.loads(Path(authored_edits).read_text())["ports_kept_separate"]
+    kept_separate = [edit["FeatureUID"] for edit in edits]
     # 1. Read USGS data, Global ports dataset, African development corridor datasets
     df_global_ports = gpd.read_file(global_ports)
     df_ports_shp = gpd.read_file(usgs_ports)
@@ -85,6 +89,10 @@ def main(
     df_ports_shp.drop("geometry", axis=1, inplace=True)
     df_ports_shp.rename(columns={"geom": "geometry"}, inplace=True)
     df_ports_shp = gpd.GeoDataFrame(df_ports_shp, geometry="geometry", crs="EPSG:4326")
+    for edit in edits:
+        name = df_ports_shp.loc[df_ports_shp.FeatureUID == edit["FeatureUID"], "FeatureNam"]
+        if name.tolist() != [edit["name"]]:
+            raise click.ClickException(f"Authored port edit no longer matches: {edit}")
 
     df_corridor = gpd.read_file(
         corridor_db,
@@ -100,8 +108,8 @@ def main(
     ]
 
     _mapping, new_ports_corridor = match_ports(
-        df_corridor.to_crs(epsg=epsg_meters),
-        df_global_ports.to_crs(epsg=epsg_meters),
+        df_corridor,
+        df_global_ports,
         "Project_code",
         "id",
         cutoff_distance,
@@ -111,8 +119,8 @@ def main(
 
     # Find the nearest port from Corridor to USGG ports
     _mapping, new_ports_corridor = match_ports(
-        new_ports_corridor.to_crs(epsg=epsg_meters),
-        df_ports_shp.to_crs(epsg=epsg_meters),
+        new_ports_corridor,
+        df_ports_shp,
         "Project_code",
         "FeatureUID",
         cutoff_distance,
@@ -122,11 +130,12 @@ def main(
 
     # Find the nearest port from USGS ports to the Global ports
     _mapping, new_ports_usgs = match_ports(
-        df_ports_shp.to_crs(epsg=epsg_meters),
-        df_global_ports.to_crs(epsg=epsg_meters),
+        df_ports_shp,
+        df_global_ports,
         "FeatureUID",
         "id",
         cutoff_distance,
+        keep=kept_separate,
     )
     # mapping = mapping.drop_duplicates(subset="FeatureUID",keep="first")
     # Save mapping results for further cleaning

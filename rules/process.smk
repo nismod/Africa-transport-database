@@ -93,6 +93,7 @@ rule ports_data_cleaning:
         africa_adm0=AFRICA_ADM0,
         maritime_edges=f"{PREPARATION}/ports/edges_maritime_corrected.gpkg",
         suez_network=f"{DATA}/maritime/suez_canal_network.gpkg",
+        authored_edits="manual_edits/authored_edits.json",
     output:
         global_network=f"{DATA}/infrastructure/global_maritime_network.gpkg",
         africa_network=f"{DATA}/infrastructure/africa_maritime_network.gpkg",
@@ -105,6 +106,7 @@ rule ports_data_cleaning:
             --africa-adm0 "{input.africa_adm0}" \
             --maritime-edges "{input.maritime_edges}" \
             --suez-network "{input.suez_network}" \
+            --authored-edits "{input.authored_edits}" \
             --scope "{input.scope}" \
             --output-global-network "{output.global_network}" \
             --output-africa-network "{output.africa_network}"
