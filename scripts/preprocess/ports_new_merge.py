@@ -10,6 +10,7 @@ from aftdb import ids
 from aftdb.boundaries import in_scope_parts
 from aftdb.geo import geodesic_lengths, sjoin_nearest_geodesic
 from aftdb.ids import prefixed, underscore_ids
+from aftdb.io import read_layer, write_layer
 from aftdb.utils import network_od_path_estimations
 
 tqdm.pandas()
@@ -34,14 +35,14 @@ def get_continent(x):
 
 
 @click.command()
-@click.option("--global-network", required=True, type=click.Path(exists=True))
+@click.option("--global-network", required=True, help="GeoPackage or {layer} GeoParquet template")
 @click.option("--ports-2025", required=True, type=click.Path(exists=True))
 @click.option("--port-calls", required=True, type=click.Path(exists=True))
 @click.option("--port-capacity", required=True, type=click.Path(exists=True))
 @click.option("--port-turnaround", required=True, type=click.Path(exists=True))
 @click.option("--scope", "scope_path", required=True, type=click.Path(exists=True))
-@click.option("--output-global-network", required=True, type=click.Path())
-@click.option("--output-africa-network", required=True, type=click.Path())
+@click.option("--output-global-network", required=True, help="GeoPackage or {layer} GeoParquet template")
+@click.option("--output-africa-network", required=True, help="GeoPackage or {layer} GeoParquet template")
 def main(
     global_network,
     ports_2025,
@@ -54,10 +55,7 @@ def main(
 ):
     """Merge the 2025 IMF PortWatch port statistics into the maritime network"""
     # 1. Read the previously created dataset
-    df = gpd.read_file(
-        global_network,
-        layer="nodes",
-    )
+    df = read_layer(global_network, "nodes")
     df["country"] = df.progress_apply(
         lambda x: str(x["name"]).split("_")[1] if "_" in str(x["name"]) else x["name"],
         axis=1,
@@ -67,10 +65,7 @@ def main(
         axis=1,
     )
     df["continent"] = df["Continent_Code"].progress_apply(lambda x: get_continent(x))
-    df_edges = gpd.read_file(
-        global_network,
-        layer="edges",
-    )
+    df_edges = read_layer(global_network, "edges")
     df_new = gpd.read_file(ports_2025)
     maritime_values_calls = pd.read_csv(port_calls)
     maritime_values_cap = pd.read_csv(port_capacity)
@@ -244,29 +239,15 @@ def main(
     # the short way round, so no special case is needed.
     port_edges["distance"] = 0.001 * geodesic_lengths(port_edges.geometry)
     port_edges["distance_km"] = port_edges["distance"]
-    port_edges.to_file(
-        output_global_network,
-        layer="edges",
-        driver="GPKG",
-    )
+    write_layer(port_edges, output_global_network, "edges")
 
     nodes_merged["id"] = underscore_ids(nodes_merged["id"])
-    nodes_merged.to_file(
-        output_global_network,
-        layer="nodes",
-        driver="GPKG",
-    )
+    write_layer(nodes_merged, output_global_network, "nodes")
 
     # Get the ports for AFRICA
 
-    port_edges = gpd.read_file(
-        output_global_network,
-        layer="edges",
-    )
-    port_nodes = gpd.read_file(
-        output_global_network,
-        layer="nodes",
-    )
+    port_edges = read_layer(output_global_network, "edges")
+    port_nodes = read_layer(output_global_network, "nodes")
     global_edges = port_edges[["from_id", "to_id", "id", "distance"]]
     africa_ports = port_nodes[port_nodes["continent"] == "Africa"]
     G = ig.Graph.TupleList(
@@ -381,16 +362,8 @@ def main(
 
     # Publish nodes in EPSG:4326 like every other layer (they were World Mercator).
     africa_nodes = africa_nodes.to_crs(epsg=4326)
-    africa_nodes.to_file(
-        output_africa_network,
-        layer="nodes",
-        driver="GPKG",
-    )
-    africa_edges.to_file(
-        output_africa_network,
-        layer="edges",
-        driver="GPKG",
-    )
+    write_layer(africa_nodes, output_africa_network, "nodes")
+    write_layer(africa_edges, output_africa_network, "edges")
     print("Africa maritime network created successfully.")
 
 

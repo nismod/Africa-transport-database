@@ -95,8 +95,11 @@ rule ports_data_cleaning:
         suez_network=f"{DATA}/maritime/suez_canal_network.gpkg",
         authored_edits="manual_edits/authored_edits.json",
     output:
-        global_network=f"{DATA}/infrastructure/global_maritime_network.gpkg",
-        africa_network=f"{DATA}/infrastructure/africa_maritime_network.gpkg",
+        **layer_files(MARITIME_GLOBAL_MATCHED, "global_"),
+        **layer_files(MARITIME_AFRICA_MATCHED, "africa_"),
+    params:
+        global_network=layer_template(MARITIME_GLOBAL_MATCHED),
+        africa_network=layer_template(MARITIME_AFRICA_MATCHED),
     shell:
         """
         python "{input.script}" \
@@ -108,8 +111,8 @@ rule ports_data_cleaning:
             --suez-network "{input.suez_network}" \
             --authored-edits "{input.authored_edits}" \
             --scope "{input.scope}" \
-            --output-global-network "{output.global_network}" \
-            --output-africa-network "{output.africa_network}"
+            --output-global-network "{params.global_network}" \
+            --output-africa-network "{params.africa_network}"
         """
 
 
@@ -119,25 +122,29 @@ rule ports_new_merge:
         utils="src/aftdb/utils.py",
         script=f"{PREPROCESS}/ports_new_merge.py",
         scope=AFRICA_SCOPE,
-        global_network=f"{DATA}/infrastructure/global_maritime_network.gpkg",
+        **layer_files(MARITIME_GLOBAL_MATCHED, "matched_"),
         ports_2025=f"{INCOMING}/portwatch/Ports.shp",
         port_calls=f"{PREPARATION}/portwatch/port_calls_average_2019-2024.csv",
         port_capacity=f"{PREPARATION}/portwatch/port_capacity_called_average_2019-2024.csv",
         port_turnaround=f"{PREPARATION}/portwatch/port_turn_around_time_average_2019-2024.csv",
     output:
-        global_network=f"{DATA}/infrastructure/global_maritime_network_PROVA_NEW1.gpkg",
-        africa_network=f"{DATA}/infrastructure/africa_maritime_network_PROVA_NEW1.gpkg",
+        **layer_files(MARITIME_GLOBAL_PORTWATCH, "global_"),
+        **layer_files(MARITIME_AFRICA_PORTWATCH, "africa_"),
+    params:
+        matched=layer_template(MARITIME_GLOBAL_MATCHED),
+        global_network=layer_template(MARITIME_GLOBAL_PORTWATCH),
+        africa_network=layer_template(MARITIME_AFRICA_PORTWATCH),
     shell:
         """
         python "{input.script}" \
-            --global-network "{input.global_network}" \
+            --global-network "{params.matched}" \
             --ports-2025 "{input.ports_2025}" \
             --port-calls "{input.port_calls}" \
             --port-capacity "{input.port_capacity}" \
             --port-turnaround "{input.port_turnaround}" \
             --scope "{input.scope}" \
-            --output-global-network "{output.global_network}" \
-            --output-africa-network "{output.africa_network}"
+            --output-global-network "{params.global_network}" \
+            --output-africa-network "{params.africa_network}"
         """
 
 
@@ -379,8 +386,8 @@ rule road_connectivity:
         utils="src/aftdb/utils.py",
         script=f"{PREPROCESS}/road_connectivity.py",
         population=f"{PREPARATION}/admin_boundaries/un_pop_df.gpkg",
-        airports=f"{DATA}/infrastructure/africa_airport_network_rev.gpkg",
-        maritime=f"{DATA}/infrastructure/africa_maritime_network_PROVA_NEW1.gpkg",
+        **layer_files(AIRPORT_IATA, "airports_"),
+        **layer_files(MARITIME_AFRICA_PORTWATCH, "maritime_"),
         iww=f"{DATA}/infrastructure/africa_iww_network.gpkg",
         railways=f"{DATA}/infrastructure/africa_railways_network.gpkg",
         road_edges=f"{DATA}/road_topology/edges.parquet",
@@ -392,12 +399,15 @@ rule road_connectivity:
         main_roads=f"{INCOMING}/africa_roads/africa_main_roads.gpkg",
     resources:
         mem_mb=48000,
+    params:
+        airports=layer_template(AIRPORT_IATA),
+        maritime=layer_template(MARITIME_AFRICA_PORTWATCH),
     shell:
         """
         python "{input.script}" \
             --population "{input.population}" \
-            --airports "{input.airports}" \
-            --maritime "{input.maritime}" \
+            --airports "{params.airports}" \
+            --maritime "{params.maritime}" \
             --iww "{input.iww}" \
             --railways "{input.railways}" \
             --road-edges "{input.road_edges}" \
@@ -418,8 +428,8 @@ rule facility_access:
     input:
         script=f"{PREPROCESS}/facility_access.py",
         helper="src/aftdb/access.py",
-        airports=f"{DATA}/infrastructure/africa_airport_network_rev.gpkg",
-        maritime=f"{DATA}/infrastructure/africa_maritime_network_PROVA_NEW1.gpkg",
+        **layer_files(AIRPORT_IATA, "airports_"),
+        **layer_files(MARITIME_AFRICA_PORTWATCH, "maritime_"),
         iww=f"{DATA}/infrastructure/africa_iww_network.gpkg",
         areas=f"{DATA}/osm/africa_transport_areas.geoparquet",
         port_recipe="manual_edits/port_access_points.json",
@@ -428,7 +438,7 @@ rule facility_access:
         country_cache=f"{DATA}/road_topology/countries",
         boundaries=AFRICA_ADM0,
     output:
-        airports=f"{DATA}/infrastructure/africa_airport_network_anchored.gpkg",
+        **layer_files(AIRPORT_ANCHORED, "airports_"),
         road_edges=f"{DATA}/infrastructure/africa_roads_edges_access.geoparquet",
         road_nodes=f"{DATA}/infrastructure/africa_roads_nodes_access.geoparquet",
         links=f"{DATA}/infrastructure/africa_facility_access_links.gpkg",
@@ -436,13 +446,17 @@ rule facility_access:
         review=f"{RESULTS}/port-anchor-review.csv",
     resources:
         mem_mb=32000,
+    params:
+        airports=layer_template(AIRPORT_IATA),
+        maritime=layer_template(MARITIME_AFRICA_PORTWATCH),
+        output_airports=layer_template(AIRPORT_ANCHORED),
     shell:
         """
-        python {input.script:q} --airports {input.airports:q} --maritime {input.maritime:q} \
+        python {input.script:q} --airports "{params.airports}" --maritime "{params.maritime}" \
             --iww {input.iww:q} --areas {input.areas:q} --port-recipe {input.port_recipe:q} \
             --road-edges {input.road_edges:q} --road-nodes {input.road_nodes:q} \
             --country-cache {input.country_cache:q} --boundaries {input.boundaries:q} \
-            --output-airports {output.airports:q} \
+            --output-airports "{params.output_airports}" \
             --output-road-edges {output.road_edges:q} --output-road-nodes {output.road_nodes:q} \
             --output-links {output.links:q} --output-anchors {output.anchors:q} \
             --output-port-review {output.review:q}
@@ -646,13 +660,15 @@ rule airport_network:
         ourairports=f"{INCOMING}/airports/africa_airports_ourairport.gpkg",
         edits=f"{PREPARATION}/manual_edits/legacy_edits.json",
     output:
-        network=f"{DATA}/infrastructure/africa_airport_network.gpkg",
+        **layer_files(AIRPORT_ROUTES),
+    params:
+        network=layer_template(AIRPORT_ROUTES),
     shell:
         """
         python {input.script:q} --locations {input.locations:q} \
             --flows {input.flows:q} --ourairports {input.ourairports:q} \
             --legacy-edits {input.edits:q} --scope {input.scope:q} \
-            --boundaries {input.boundaries:q} --output-network {output.network:q}
+            --boundaries {input.boundaries:q} --output-network "{params.network}"
         """
 
 
@@ -660,14 +676,17 @@ rule airports_data_cleaning:
     """Rebuild airport route geometries and attach origin/destination ISO3."""
     input:
         script=f"{PREPROCESS}/airports_data_cleaning.py",
-        airport_network=f"{DATA}/infrastructure/africa_airport_network.gpkg",
+        **layer_files(AIRPORT_ROUTES, "routes_"),
     output:
-        network=f"{DATA}/infrastructure/africa_airport_network_last.gpkg",
+        **layer_files(AIRPORT_CLEANED),
+    params:
+        routes=layer_template(AIRPORT_ROUTES),
+        network=layer_template(AIRPORT_CLEANED),
     shell:
         """
         python "{input.script}" \
-            --airport-network "{input.airport_network}" \
-            --output-network "{output.network}"
+            --airport-network "{params.routes}" \
+            --output-network "{params.network}"
         """
 
 
@@ -676,17 +695,20 @@ rule ourairports_data_layer:
     input:
         script=f"{PREPROCESS}/ourairports_data_layer.py",
         ourairports=f"{INCOMING}/airports/africa_airports_ourairport.gpkg",
-        airport_network=f"{DATA}/infrastructure/africa_airport_network_last.gpkg",
+        **layer_files(AIRPORT_CLEANED, "cleaned_"),
     output:
         ourairports=f"{DATA}/infrastructure/africa_airport_ourairport.gpkg",
-        network=f"{DATA}/infrastructure/africa_airport_network_rev.gpkg",
+        **layer_files(AIRPORT_IATA),
+    params:
+        cleaned=layer_template(AIRPORT_CLEANED),
+        network=layer_template(AIRPORT_IATA),
     shell:
         """
         python "{input.script}" \
             --ourairports "{input.ourairports}" \
-            --airport-network "{input.airport_network}" \
+            --airport-network "{params.cleaned}" \
             --output-ourairports "{output.ourairports}" \
-            --output-network "{output.network}"
+            --output-network "{params.network}"
         """
 
 
@@ -769,24 +791,28 @@ rule multi_modal_edges_creation:
     input:
         utils="src/aftdb/utils.py",
         script=f"{PREPROCESS}/multi_modal_edges_creation.py",
-        airports=f"{DATA}/infrastructure/africa_airport_network_anchored.gpkg",
-        maritime=f"{DATA}/infrastructure/africa_maritime_network_PROVA_NEW1.gpkg",
+        **layer_files(AIRPORT_ANCHORED, "airports_"),
+        **layer_files(MARITIME_AFRICA_PORTWATCH, "maritime_"),
         iww=f"{DATA}/infrastructure/africa_iww_network.gpkg",
         railways=f"{DATA}/infrastructure/africa_railways_network.gpkg",
         road_nodes=f"{DATA}/infrastructure/africa_roads_nodes_FINAL.geoparquet",
         access_links=f"{DATA}/infrastructure/africa_facility_access_links.gpkg",
     output:
-        multimodal=f"{DATA}/infrastructure/africa_multimodal_rev.gpkg",
+        **layer_files(MULTIMODAL_LINKS, layers=("edges",)),
+    params:
+        airports=layer_template(AIRPORT_ANCHORED),
+        maritime=layer_template(MARITIME_AFRICA_PORTWATCH),
+        multimodal=layer_template(MULTIMODAL_LINKS),
     shell:
         """
         python "{input.script}" \
-            --airports "{input.airports}" \
-            --maritime "{input.maritime}" \
+            --airports "{params.airports}" \
+            --maritime "{params.maritime}" \
             --iww "{input.iww}" \
             --railways "{input.railways}" \
             --road-nodes "{input.road_nodes}" \
             --access-links "{input.access_links}" \
-            --output-multimodal "{output.multimodal}"
+            --output-multimodal "{params.multimodal}"
         """
 
 
@@ -795,9 +821,9 @@ rule source_column:
     input:
         script=f"{PREPROCESS}/source_column.py",
         edits=f"{PREPARATION}/manual_edits/legacy_edits.json",
-        maritime=f"{DATA}/infrastructure/africa_maritime_network_PROVA_NEW1.gpkg",
-        airports=f"{DATA}/infrastructure/africa_airport_network_anchored.gpkg",
-        multimodal=f"{DATA}/infrastructure/africa_multimodal_rev.gpkg",
+        **layer_files(MARITIME_AFRICA_PORTWATCH, "maritime_"),
+        **layer_files(AIRPORT_ANCHORED, "airports_"),
+        **layer_files(MULTIMODAL_LINKS, "multimodal_", layers=("edges",)),
         roads=f"{DATA}/infrastructure/africa_roads_network.gpkg",
         railways=f"{DATA}/infrastructure/africa_railways_network.gpkg",
         iww=f"{DATA}/infrastructure/africa_iww_network.gpkg",
@@ -809,6 +835,9 @@ rule source_column:
         railways=f"{DATA}/infrastructure/africa_railways_network_withsources.gpkg",
         iww=f"{DATA}/infrastructure/africa_iww_network_withsources.gpkg",
     params:
+        maritime=layer_template(MARITIME_AFRICA_PORTWATCH),
+        airports=layer_template(AIRPORT_ANCHORED),
+        multimodal=layer_template(MULTIMODAL_LINKS),
         osm_snapshot=OSM_SNAPSHOT,
     resources:
         mem_mb=24000,
@@ -817,9 +846,9 @@ rule source_column:
         python "{input.script}" \
             --osm-snapshot "{params.osm_snapshot}" \
             --legacy-edits {input.edits:q} \
-            --maritime "{input.maritime}" \
-            --airports "{input.airports}" \
-            --multimodal "{input.multimodal}" \
+            --maritime "{params.maritime}" \
+            --airports "{params.airports}" \
+            --multimodal "{params.multimodal}" \
             --roads "{input.roads}" \
             --railways "{input.railways}" \
             --iww "{input.iww}" \

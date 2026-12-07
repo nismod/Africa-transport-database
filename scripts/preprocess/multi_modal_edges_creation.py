@@ -5,6 +5,7 @@ from tqdm import tqdm
 
 from aftdb import ids
 from aftdb.ids import prefixed
+from aftdb.io import read_layer, write_layer
 from aftdb.utils import create_edges_from_nearest_node_joins
 
 tqdm.pandas()
@@ -25,16 +26,10 @@ def get_mode_dataframe(
     if rail_status is None:
         rail_status = ["open", "planned", "construction"]
     if mode == "air":
-        nodes = gpd.read_file(
-            airports,
-            layer="nodes",
-        )
+        nodes = read_layer(airports, "nodes")
         nodes = nodes[nodes["infra"] == "airport"]
     elif mode == "sea":
-        nodes = gpd.read_file(
-            maritime,
-            layer="nodes",
-        )
+        nodes = read_layer(maritime, "nodes")
         nodes = nodes[nodes["infra"] == "port"]
     elif mode == "IWW":
         nodes = gpd.read_file(
@@ -86,8 +81,8 @@ def get_mode_dataframe(
 
 
 @click.command()
-@click.option("--airports", required=True, type=click.Path(exists=True))
-@click.option("--maritime", required=True, type=click.Path(exists=True))
+@click.option("--airports", required=True, help="GeoPackage or {layer} GeoParquet template")
+@click.option("--maritime", required=True, help="GeoPackage or {layer} GeoParquet template")
 @click.option("--iww", required=True, type=click.Path(exists=True))
 @click.option("--railways", required=True, type=click.Path(exists=True))
 @click.option("--road-nodes", required=True, type=click.Path(exists=True))
@@ -97,7 +92,7 @@ def get_mode_dataframe(
     type=click.Path(exists=True),
     help="Airport, port and IWW road access links from facility_access.py.",
 )
-@click.option("--output-multimodal", required=True, type=click.Path())
+@click.option("--output-multimodal", required=True, help="GeoPackage or {layer} GeoParquet template")
 def main(airports, maritime, iww, railways, road_nodes, access_links, output_multimodal):
     """Create the inter-modal links between sea, inland waterway, rail, air and road"""
     modes = (airports, maritime, iww, railways, road_nodes)
@@ -303,11 +298,7 @@ def main(airports, maritime, iww, railways, road_nodes, access_links, output_mul
         ]
     ]
 
-    multi_df.to_file(
-        output_multimodal,
-        layer="edges",
-        driver="GPKG",
-    )
+    write_layer(multi_df, output_multimodal, "edges")
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from tqdm import tqdm
 
+from aftdb.io import read_layer
 from aftdb.utils import (
     ckdnearest,
     components,
@@ -88,8 +89,8 @@ def select_country_roads(country_roads, targets, main_road_types):
 
 @click.command()
 @click.option("--population", required=True, type=click.Path(exists=True))
-@click.option("--airports", required=True, type=click.Path(exists=True))
-@click.option("--maritime", required=True, type=click.Path(exists=True))
+@click.option("--airports", required=True, help="GeoPackage or {layer} GeoParquet template")
+@click.option("--maritime", required=True, help="GeoPackage or {layer} GeoParquet template")
 @click.option("--iww", required=True, type=click.Path(exists=True))
 @click.option("--railways", required=True, type=click.Path(exists=True))
 @click.option("--road-edges", required=True, type=click.Path(exists=True))
@@ -194,7 +195,7 @@ def main(
     for location in location_attributes:
         id_col = location["id_column"]
         iso_col = location["iso_column"]
-        location_df = gpd.read_file(location["data_path"], layer=location["layer_name"])
+        location_df = read_layer(location["data_path"], location["layer_name"])
         if location["type"] in (
             "maritime ports",
             "inland ports",

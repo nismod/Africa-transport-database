@@ -93,20 +93,24 @@ data
 │   └── gadm36_levels_gpkg
 │       ├── gadm36_levels.gpkg
 │       └── gadm36_levels_continents.gpkg
+├── airports
+│   ├── airport_edges_anchored.geoparquet
+│   ├── airport_edges_cleaned.geoparquet
+│   ├── airport_edges_iata.geoparquet
+│   ├── airport_edges_routes.geoparquet
+│   ├── airport_nodes_anchored.geoparquet
+│   ├── airport_nodes_cleaned.geoparquet
+│   ├── airport_nodes_iata.geoparquet
+│   └── airport_nodes_routes.geoparquet
 ├── boundaries
 │   └── africa_adm0.gpkg
 ├── infrastructure
-│   ├── africa_airport_network_anchored.gpkg
-│   ├── africa_airport_network_last.gpkg
-│   ├── africa_airport_network_rev.gpkg
 │   ├── africa_airport_network_withsources.gpkg
 │   ├── africa_airport_ourairport.gpkg
 │   ├── africa_corridors_costs.csv
 │   ├── africa_facility_access_links.gpkg
 │   ├── africa_iww_network_withsources.gpkg
-│   ├── africa_maritime_network_PROVA_NEW1.gpkg
 │   ├── africa_maritime_network_withsources.gpkg
-│   ├── africa_multimodal_rev.gpkg
 │   ├── africa_multimodal_withsources.gpkg
 │   ├── africa_rails_costs.csv
 │   ├── africa_railways_network_withsources.gpkg
@@ -128,8 +132,6 @@ data
 │   ├── africa_roads_nodes_withcorridors.geoparquet
 │   ├── africa_{mode,railways|iww}_network.gpkg
 │   ├── africa_{mode}_network_uncurated.gpkg
-│   ├── global_maritime_network.gpkg
-│   ├── global_maritime_network_PROVA_NEW1.gpkg
 │   ├── merged_costs_data.csv
 │   ├── merged_validation_datasets.csv
 │   ├── merged_validation_datasets.parquet
@@ -141,9 +143,19 @@ data
 │   ├── africa_river_edges.geoparquet
 │   └── africa_river_nodes.geoparquet
 ├── maritime
+│   ├── maritime_africa_edges_matched.geoparquet
+│   ├── maritime_africa_edges_portwatch.geoparquet
+│   ├── maritime_africa_nodes_matched.geoparquet
+│   ├── maritime_africa_nodes_portwatch.geoparquet
+│   ├── maritime_global_edges_matched.geoparquet
+│   ├── maritime_global_edges_portwatch.geoparquet
+│   ├── maritime_global_nodes_matched.geoparquet
+│   ├── maritime_global_nodes_portwatch.geoparquet
 │   └── suez_canal_network.gpkg
 ├── metadata
 │   └── METADATA.xlsx
+├── multimodal
+│   └── multimodal_edges_links.geoparquet
 ├── osm
 │   ├── africa_transport_areas.geoparquet
 │   └── africa_waterways.geoparquet

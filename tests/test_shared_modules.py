@@ -16,6 +16,7 @@ from aftdb.geo import (
     sjoin_nearest_geodesic,
 )
 from aftdb.ids import PORT, prefixed, underscore_ids
+from aftdb.io import layer_path, read_layer, write_layer
 
 
 def boundaries():
@@ -100,6 +101,27 @@ class IdTests(unittest.TestCase):
             underscore_ids(pd.Series(["port12", "port_3", "maritime4", "fso1"])).tolist(),
             ["port_12", "port_3", "maritime_4", "fso1"],
         )
+
+
+
+class IoTests(unittest.TestCase):
+    def test_template_and_geopackage_round_trip(self):
+        import tempfile
+
+        frame = gpd.GeoDataFrame(
+            {"id": ["a", "b"]}, geometry=[Point(0, 0), Point(1, 1)], crs=4326
+        ).set_index(pd.Index([5, 7]))
+        with tempfile.TemporaryDirectory() as directory:
+            template = f"{directory}/stage/net_{{layer}}_built.geoparquet"
+            write_layer(frame, template, "nodes")
+            self.assertTrue(layer_path(template, "nodes").endswith("net_nodes_built.geoparquet"))
+            parquet = read_layer(template, "nodes")
+            write_layer(frame, f"{directory}/net.gpkg", "nodes")
+            gpkg = read_layer(f"{directory}/net.gpkg", "nodes")
+        # Both forms drop the index, like a GeoPackage layer.
+        self.assertEqual(list(parquet.index), [0, 1])
+        self.assertEqual(parquet.id.tolist(), gpkg.id.tolist())
+        self.assertTrue(parquet.geometry.geom_equals(gpkg.geometry).all())
 
 
 if __name__ == "__main__":

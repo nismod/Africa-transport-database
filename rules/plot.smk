@@ -6,7 +6,7 @@ rule plot_airports:
     """Map airports sized by total annual seats."""
     input:
         script=f"{PLOT}/africa_maps_airports.py",
-        airports=f"{DATA}/infrastructure/africa_airport_network.gpkg",
+        airports=f"{DATA}/infrastructure/africa_airport_network_withsources.gpkg",
         countries=BASEMAP_COUNTRIES,
         lakes=BASEMAP_LAKES,
     output:
@@ -25,7 +25,7 @@ rule plot_ports_and_iww:
     """Map maritime ports, inland ports and their routes."""
     input:
         script=f"{PLOT}/africa_maps_ports.py",
-        maritime=f"{DATA}/infrastructure/africa_maritime_network.gpkg",
+        maritime=f"{DATA}/infrastructure/africa_maritime_network_withsources.gpkg",
         iww=f"{DATA}/infrastructure/africa_iww_network.gpkg",
         countries=BASEMAP_COUNTRIES,
         lakes=BASEMAP_LAKES,
@@ -48,7 +48,7 @@ rule plot_ports_bubble:
     """Map maritime and inland ports as proportional bubbles."""
     input:
         script=f"{PLOT}/africa_maps_ports_bubble.py",
-        maritime=f"{DATA}/infrastructure/africa_maritime_network.gpkg",
+        maritime=f"{DATA}/infrastructure/africa_maritime_network_withsources.gpkg",
         iww=f"{DATA}/infrastructure/africa_iww_network.gpkg",
         countries=BASEMAP_COUNTRIES,
         lakes=BASEMAP_LAKES,

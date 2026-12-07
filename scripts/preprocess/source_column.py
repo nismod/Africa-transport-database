@@ -9,6 +9,8 @@ tqdm.pandas()
 
 LEGACY_CITATION = "Authored preparation edits recovered from Zenodo 17861120 v3 (local archive/results); staged recipe incoming/opsis_aftdb_preparation/manual_edits/legacy_edits.json."
 
+from aftdb.io import read_layer
+
 
 def annotate_edits(frame, recipe, mode, layer):
     identifiers = {
@@ -26,9 +28,9 @@ def annotate_edits(frame, recipe, mode, layer):
 
 
 @click.command()
-@click.option("--maritime", required=True, type=click.Path(exists=True))
-@click.option("--airports", required=True, type=click.Path(exists=True))
-@click.option("--multimodal", required=True, type=click.Path(exists=True))
+@click.option("--maritime", required=True, help="GeoPackage or {layer} GeoParquet template")
+@click.option("--airports", required=True, help="GeoPackage or {layer} GeoParquet template")
+@click.option("--multimodal", required=True, help="GeoPackage or {layer} GeoParquet template")
 @click.option("--roads", required=True, type=click.Path(exists=True))
 @click.option("--railways", required=True, type=click.Path(exists=True))
 @click.option("--iww", required=True, type=click.Path(exists=True))
@@ -58,14 +60,8 @@ def main(
 ):
     """Add the data-source citation column to every published network layer"""
     recipe = json.loads(Path(legacy_edits).read_text()) if legacy_edits else {}
-    ports_nodes = gpd.read_file(
-        maritime,
-        layer="nodes",
-    )
-    ports_edges = gpd.read_file(
-        maritime,
-        layer="edges",
-    )
+    ports_nodes = read_layer(maritime, "nodes")
+    ports_edges = read_layer(maritime, "edges")
 
     source_port = [
         "Padilla, A. D., Otarod, D., Deloach-Overton, S. W., Kemna, R. F., Freeman, P. A., Wolfe, E. R., ... & Brioche, A. S. Compilation of geospatial data (GIS) for the mineral industries and related infrastructure of Africa. US Geological Survey. https://doi.org/10.5066/P97EQWXP (2021).",
@@ -112,14 +108,8 @@ def main(
         driver="GPKG",
     )
 
-    air_nodes_df = gpd.read_file(
-        airports,
-        layer="nodes",
-    )
-    air_edges_df = gpd.read_file(
-        airports,
-        layer="edges",
-    )
+    air_nodes_df = read_layer(airports, "nodes")
+    air_edges_df = read_layer(airports, "edges")
 
     air_nodes_df["source"] = [
         [
@@ -154,10 +144,7 @@ def main(
         driver="GPKG",
     )
 
-    multi_df = gpd.read_file(
-        multimodal,
-        layer="edges",
-    )
+    multi_df = read_layer(multimodal, "edges")
 
     multi_df["source"] = [["Modelled"]] * len(multi_df)
 

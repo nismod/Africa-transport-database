@@ -69,6 +69,30 @@ config["osm_snapshot"] = OSM_SNAPSHOT
 OSM_AFRICA_PBF = f"{INCOMING}/osm/africa-{OSM_SNAPSHOT}.osm.pbf"
 
 
+# Workflow intermediates are one GeoParquet file per layer, named by stage
+# from a "{layer}" template (see aftdb.io); package files stay GeoPackages.
+def layer_files(template, prefix="", layers=("nodes", "edges")):
+    """The files of a "{layer}" template, keyed ``prefix + layer``."""
+    return {f"{prefix}{layer}": template.format(layer=layer) for layer in layers}
+
+
+def layer_template(template):
+    """A "{layer}" template as a rule param; a function, so snakemake does not
+    expand "{layer}" as a wildcard."""
+    return lambda wildcards: template
+
+
+AIRPORT_ROUTES = f"{DATA}/airports/airport_{{layer}}_routes.geoparquet"
+AIRPORT_CLEANED = f"{DATA}/airports/airport_{{layer}}_cleaned.geoparquet"
+AIRPORT_IATA = f"{DATA}/airports/airport_{{layer}}_iata.geoparquet"
+AIRPORT_ANCHORED = f"{DATA}/airports/airport_{{layer}}_anchored.geoparquet"
+MARITIME_GLOBAL_MATCHED = f"{DATA}/maritime/maritime_global_{{layer}}_matched.geoparquet"
+MARITIME_AFRICA_MATCHED = f"{DATA}/maritime/maritime_africa_{{layer}}_matched.geoparquet"
+MARITIME_GLOBAL_PORTWATCH = f"{DATA}/maritime/maritime_global_{{layer}}_portwatch.geoparquet"
+MARITIME_AFRICA_PORTWATCH = f"{DATA}/maritime/maritime_africa_{{layer}}_portwatch.geoparquet"
+MULTIMODAL_LINKS = f"{DATA}/multimodal/multimodal_{{layer}}_links.geoparquet"
+
+
 # Contents of Zenodo record 17861120 (v3). Networks are rebuilt; the schema
 # documentation is a static input retained from the reference release.
 PACKAGE_INPUTS = {

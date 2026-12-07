@@ -12,6 +12,7 @@ from shapely.geometry import LineString
 from aftdb import ids
 from aftdb.boundaries import assign_iso3, in_scope_parts
 from aftdb.ids import prefixed
+from aftdb.io import write_layer
 
 
 @click.command()
@@ -21,7 +22,7 @@ from aftdb.ids import prefixed
 @click.option("--legacy-edits", type=click.Path(exists=True))
 @click.option("--scope", "scope_path", required=True, type=click.Path(exists=True))
 @click.option("--boundaries", required=True, type=click.Path(exists=True))
-@click.option("--output-network", required=True, type=click.Path())
+@click.option("--output-network", required=True, help="GeoPackage or {layer} GeoParquet template")
 def main(locations, flows, ourairports, legacy_edits, scope_path, boundaries, output_network):
     """Keep World Bank routes between airports in African countries/territories.
 
@@ -151,8 +152,8 @@ def main(locations, flows, ourairports, legacy_edits, scope_path, boundaries, ou
     ]
     if nodes.empty or edges.empty:
         raise click.ClickException("No African airport network could be built")
-    nodes.to_file(output_network, layer="nodes", driver="GPKG")
-    edges.to_file(output_network, layer="edges", driver="GPKG")
+    write_layer(nodes, output_network, "nodes")
+    write_layer(edges, output_network, "edges")
     print(
         f"Built {len(nodes)} airport nodes and {len(edges)} directed routes; {int(matched.sum())} coordinates refined with OurAirports"
     )

@@ -16,6 +16,7 @@ from aftdb import ids
 from aftdb.boundaries import BoundaryIndex, assign_iso3, in_scope_parts, read_boundaries
 from aftdb.geo import geodesic_lengths, nearest_join
 from aftdb.ids import prefixed
+from aftdb.io import read_layer, write_layer
 from aftdb.utils import (
     add_lines,
     ckdnearest,
@@ -61,8 +62,8 @@ def onshore_first(ports, country_index):
 @click.option("--suez-network", required=True, type=click.Path(exists=True))
 @click.option("--authored-edits", required=True, type=click.Path(exists=True))
 @click.option("--scope", "scope_path", required=True, type=click.Path(exists=True))
-@click.option("--output-global-network", required=True, type=click.Path())
-@click.option("--output-africa-network", required=True, type=click.Path())
+@click.option("--output-global-network", required=True, help="GeoPackage or {layer} GeoParquet template")
+@click.option("--output-africa-network", required=True, help="GeoPackage or {layer} GeoParquet template")
 def main(
     global_ports,
     usgs_ports,
@@ -280,11 +281,7 @@ def main(
     # the short way round, so no special case is needed.
     port_edges["distance"] = 0.001 * geodesic_lengths(port_edges.geometry)
     port_edges["distance_km"] = port_edges["distance"]
-    port_edges.to_file(
-        output_global_network,
-        layer="edges",
-        driver="GPKG",
-    )
+    write_layer(port_edges, output_global_network, "edges")
 
     # Also make the new nodes layer
     port_nodes = gpd.GeoDataFrame(
@@ -298,21 +295,11 @@ def main(
     )
     # Island parts filed under European countries count as Africa.
     port_nodes.loc[in_scope_parts(port_nodes.geometry, scope_path), "Continent_Code"] = "AF"
-    port_nodes.to_file(
-        output_global_network,
-        layer="nodes",
-        driver="GPKG",
-    )
+    write_layer(port_nodes, output_global_network, "nodes")
 
     # Get the ports for Africa
-    port_edges = gpd.read_file(
-        output_global_network,
-        layer="edges",
-    )
-    port_nodes = gpd.read_file(
-        output_global_network,
-        layer="nodes",
-    )
+    port_edges = read_layer(output_global_network, "edges")
+    port_nodes = read_layer(output_global_network, "nodes")
     global_edges = port_edges[["from_id", "to_id", "id", "distance"]]
     G = ig.Graph.TupleList(
         global_edges.itertuples(index=False), edge_attrs=list(global_edges.columns)[2:]
@@ -352,21 +339,10 @@ def main(
     )
     africa_nodes = port_nodes[port_nodes["id"].isin(all_nodes)]
 
-    africa_nodes.to_file(
-        output_africa_network,
-        layer="nodes",
-        driver="GPKG",
-    )
-    africa_edges.to_file(
-        output_africa_network,
-        layer="edges",
-        driver="GPKG",
-    )
+    write_layer(africa_nodes, output_africa_network, "nodes")
+    write_layer(africa_edges, output_africa_network, "edges")
 
-    port_edges = gpd.read_file(
-        output_global_network,
-        layer="edges",
-    )
+    port_edges = read_layer(output_global_network, "edges")
     port_edges["from_infra"] = port_edges.progress_apply(
         lambda x: re.sub("[^a-zA-Z]+", "", x["from_id"]), axis=1
     )
@@ -390,27 +366,16 @@ def main(
     port_edges.drop("duplicates", axis=1, inplace=True)
     port_edges = port_edges.drop_duplicates(["from_id", "to_id"]).reset_index(drop=True)
     port_edges["id"] = prefixed(ids.MARITIME_ROUTE, range(len(port_edges)))
-    port_edges.to_file(
-        output_global_network,
-        layer="edges",
-        driver="GPKG",
-    )
+    write_layer(port_edges, output_global_network, "edges")
 
-    port_edges = gpd.read_file(
-        output_africa_network,
-        layer="edges",
-    )
+    port_edges = read_layer(output_africa_network, "edges")
     port_edges["from_infra"] = port_edges.progress_apply(
         lambda x: re.sub("[^a-zA-Z]+", "", x["from_id"]), axis=1
     )
     port_edges["to_infra"] = port_edges.progress_apply(
         lambda x: re.sub("[^a-zA-Z]+", "", x["to_id"]), axis=1
     )
-    port_edges.to_file(
-        output_africa_network,
-        layer="edges",
-        driver="GPKG",
-    )
+    write_layer(port_edges, output_africa_network, "edges")
 
 
 if __name__ == "__main__":

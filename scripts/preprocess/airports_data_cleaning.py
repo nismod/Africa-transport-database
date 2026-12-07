@@ -5,21 +5,17 @@ from tqdm import tqdm
 
 tqdm.pandas()
 
+from aftdb.io import read_layer, write_layer
+
 
 @click.command()
-@click.option("--airport-network", required=True, type=click.Path(exists=True))
-@click.option("--output-network", required=True, type=click.Path())
+@click.option("--airport-network", required=True, help="GeoPackage or {layer} GeoParquet template")
+@click.option("--output-network", required=True, help="GeoPackage or {layer} GeoParquet template")
 def main(airport_network, output_network):
     """Rebuild airport route geometries and attach origin and destination ISO3 codes"""
-    df_airports_flow = gpd.read_file(
-        airport_network,
-        layer="edges",
-    )
+    df_airports_flow = read_layer(airport_network, "edges")
 
-    df_airports_nodes = gpd.read_file(
-        airport_network,
-        layer="nodes",
-    )
+    df_airports_nodes = read_layer(airport_network, "nodes")
 
     df_airports_flow = df_airports_flow.to_crs(epsg=4326)
     df_airports_flow = df_airports_flow.drop_duplicates(
@@ -66,16 +62,8 @@ def main(airport_network, output_network):
     )
     df_airports_flow = df_airports_flow[df_airports_flow.geometry.notnull()]
 
-    df_airports_nodes.to_file(
-        output_network,
-        layer="nodes",
-        driver="GPKG",
-    )
-    df_airports_flow.to_file(
-        output_network,
-        layer="edges",
-        driver="GPKG",
-    )
+    write_layer(df_airports_nodes, output_network, "nodes")
+    write_layer(df_airports_flow, output_network, "edges")
 
 
 if __name__ == "__main__":

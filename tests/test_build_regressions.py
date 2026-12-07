@@ -12,6 +12,7 @@ import networkx as nx
 import pandas as pd
 
 from aftdb.geo import geodesic_lengths
+from aftdb.io import layer_path, read_layer
 
 DATA = Path("data")
 RESULTS = Path("results")
@@ -100,10 +101,10 @@ class RailRegressionTests(unittest.TestCase):
 class MaritimeRegressionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        path = DATA / "infrastructure/africa_maritime_network_PROVA_NEW1.gpkg"
-        require(path)
-        cls.edges = edges(path)
-        cls.nodes = gpd.read_file(path, layer="nodes", ignore_geometry=True)
+        template = str(DATA / "maritime/maritime_africa_{layer}_portwatch.geoparquet")
+        require(*(layer_path(template, layer) for layer in ("nodes", "edges")))
+        cls.edges = pd.DataFrame(read_layer(template, "edges").drop(columns="geometry"))
+        cls.nodes = pd.DataFrame(read_layer(template, "nodes").drop(columns="geometry"))
 
     def test_oil_terminals_are_maritime_only(self):
         terminals = set(self.nodes.id[self.nodes.infra == "oil terminal"])

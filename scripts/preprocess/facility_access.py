@@ -39,13 +39,14 @@ from aftdb.access import (
 )
 from aftdb.boundaries import BoundaryIndex, add_iso_code, assign_iso3, read_boundaries
 from aftdb.geo import GEOD, buffer_m, geodesic_distance
+from aftdb.io import read_layer, write_layer
 
 NEAREST_ROAD_M = 3000.0
 
 
 def read_facilities(airports, maritime, iww):
-    air = gpd.read_file(airports, layer="nodes").to_crs(4326)
-    sea = gpd.read_file(maritime, layer="nodes").to_crs(4326)
+    air = read_layer(airports, "nodes").to_crs(4326)
+    sea = read_layer(maritime, "nodes").to_crs(4326)
     sea = sea[sea.infra == "port"]
     river = gpd.read_file(iww, layer="nodes").to_crs(4326)
     river = river[river.infra != "IWW route"]
@@ -100,8 +101,8 @@ def recipe_anchors(ports, recipe, review_rows):
 
 
 @click.command()
-@click.option("--airports", required=True, type=click.Path(exists=True))
-@click.option("--maritime", required=True, type=click.Path(exists=True))
+@click.option("--airports", required=True, help="GeoPackage or {layer} GeoParquet template")
+@click.option("--maritime", required=True, help="GeoPackage or {layer} GeoParquet template")
 @click.option("--iww", required=True, type=click.Path(exists=True))
 @click.option("--areas", required=True, type=click.Path(exists=True))
 @click.option("--port-recipe", required=True, type=click.Path(exists=True))
@@ -109,7 +110,7 @@ def recipe_anchors(ports, recipe, review_rows):
 @click.option("--road-nodes", required=True, type=click.Path(exists=True))
 @click.option("--country-cache", required=True, type=click.Path(exists=True))
 @click.option("--boundaries", required=True, type=click.Path(exists=True))
-@click.option("--output-airports", required=True, type=click.Path())
+@click.option("--output-airports", required=True, help="GeoPackage or {layer} GeoParquet template")
 @click.option("--output-road-edges", required=True, type=click.Path())
 @click.option("--output-road-nodes", required=True, type=click.Path())
 @click.option("--output-links", required=True, type=click.Path())
@@ -287,8 +288,8 @@ def main(
     links.to_file(output_links, driver="GPKG")
 
     # Anchored airport network: move nodes, rebuild route lines, re-attribute ISO3.
-    air_nodes = gpd.read_file(airports, layer="nodes").to_crs(4326)
-    air_edges = gpd.read_file(airports, layer="edges").to_crs(4326)
+    air_nodes = read_layer(airports, "nodes").to_crs(4326)
+    air_edges = read_layer(airports, "edges").to_crs(4326)
     anchors = facilities[facilities["mode"] == "air"].set_index("id")
     air_nodes["source_lon"] = air_nodes.geometry.x
     air_nodes["source_lat"] = air_nodes.geometry.y
@@ -303,8 +304,8 @@ def main(
     iso = air_nodes.set_index("id").iso3
     air_edges["from_iso3"] = air_edges.from_id.map(iso)
     air_edges["to_iso3"] = air_edges.to_id.map(iso)
-    air_nodes.to_file(output_airports, layer="nodes", driver="GPKG")
-    air_edges.to_file(output_airports, layer="edges", driver="GPKG")
+    write_layer(air_nodes, output_airports, "nodes")
+    write_layer(air_edges, output_airports, "edges")
 
     summary = facilities.drop(columns=["osm_area"]).assign(
         lon=lambda f: f.point.x,
