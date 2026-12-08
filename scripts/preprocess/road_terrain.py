@@ -2,7 +2,8 @@
 
 Reads the topology edges one row group at a time, in parallel; within a row
 group, edges are processed in batches by the DEM tile of their start point,
-so each tile is read about once per row group. Writes one row per topology
+so each tile is read about once per row group. Slope comes from the slope
+tiles derived once from the DEM (glo30_slope.py). Writes one row per topology
 edge, in the topology's row order and row groups: ``id`` and the
 aftdb.terrain.COLUMNS (float32).
 """
@@ -76,7 +77,7 @@ def batch_metrics(geometries, lengths, tiles):
 
 
 def process_group(job):
-    edges_path, group, dem_dir, available, output = job
+    edges_path, group, dem_dir, slope_dir, available, output = job
     table = pq.ParquetFile(edges_path).read_row_group(group, columns=["id", "length_m", "geometry"])
     geometries = shapely.from_wkb(table["geometry"].to_numpy(zero_copy_only=False))
     lengths = table["length_m"].to_numpy()
@@ -84,7 +85,7 @@ def process_group(job):
     column, row = cells(shapely.get_x(start), shapely.get_y(start))
     tile = (row // TILE) * 360 + column // TILE
     order = np.argsort(tile, kind="stable")
-    tiles = Tiles(dem_dir, available)
+    tiles = Tiles(dem_dir, slope_dir, available)
     result = {name: np.full(len(table), np.nan, dtype=np.float32) for name in COLUMNS}
     for begin in range(0, len(order), BATCH):
         rows = order[begin:begin + BATCH]
@@ -100,16 +101,19 @@ def process_group(job):
 @click.command()
 @click.option("--edges", required=True, type=click.Path(exists=True), help="Topology edges")
 @click.option("--dem-manifest", required=True, type=click.Path(exists=True))
+@click.option("--slope-manifest", required=True, type=click.Path(exists=True),
+              help="Slope tiles derived from the DEM (glo30_slope.py)")
 @click.option("--output", required=True, type=click.Path())
 @click.option("--workers", default=8, show_default=True)
-def main(edges, dem_manifest, output, workers):
+def main(edges, dem_manifest, slope_manifest, output, workers):
     manifest = json.loads(Path(dem_manifest).read_text())
     dem_dir = Path(dem_manifest).parent
+    slope_dir = str(Path(slope_manifest).parent)
     available = [t["tile"] for t in manifest["tiles"]]
     groups = pq.ParquetFile(edges).num_row_groups
     parts = Path(output).with_suffix(".parts")
     parts.mkdir(parents=True, exist_ok=True)
-    jobs = [(edges, g, str(dem_dir), available, str(parts / f"{g:04d}.parquet")) for g in range(groups)]
+    jobs = [(edges, g, str(dem_dir), slope_dir, available, str(parts / f"{g:04d}.parquet")) for g in range(groups)]
     # Largest row groups by length first would balance better; groups are
     # similar in row count, so plain order.
     with ProcessPoolExecutor(workers) as pool:

@@ -14,7 +14,17 @@ from shapely.geometry import LineString, Point
 
 from aftdb.roadgraph import RoadGraph
 from aftdb.surface import add_surface
-from aftdb.terrain import TILE, cells, group_range, slope_degrees, tile_name, weighted_stats
+from aftdb.terrain import (
+    CELL,
+    TILE,
+    cells,
+    group_range,
+    horn_slope,
+    padded_tile,
+    slope_degrees,
+    tile_name,
+    weighted_stats,
+)
 
 
 def load_script(name):
@@ -67,6 +77,36 @@ class TerrainTests(unittest.TestCase):
         # 1 m per cell eastwards at the equator: atan(1 / 30.9 m).
         elevation = np.tile(np.arange(10, dtype=np.float32), (10, 1))
         self.assertAlmostEqual(float(slope_degrees(elevation, 0.0)[5, 5]), 1.852, places=2)
+
+    def test_slope_tiles_use_neighbour_borders(self):
+        # A plane rising 1 m per cell eastwards over two small adjacent tiles
+        # (lon 0 and 1, lat 0): the slope at the shared edge equals the
+        # interior slope; the outer edge (no neighbour) is one-sided.
+        import rasterio
+        from rasterio.transform import from_origin
+
+        size = 8
+        available = set()
+        with tempfile.TemporaryDirectory() as tmp:
+            for lon in (0, 1):
+                name = tile_name(lon + 180, 89)
+                available.add(name)
+                values = np.tile(np.arange(size, dtype=np.float32) + lon * size, (size, 1))
+                transform = from_origin(lon - CELL / 2, 1 + CELL / 2, 1 / size, 1 / size)
+                with rasterio.open(Path(tmp) / f"{name}.tif", "w", driver="GTiff", width=size,
+                                   height=size, count=1, dtype="float32", crs="EPSG:4326",
+                                   transform=transform) as out:
+                    out.write(values, 1)
+            z, _ = padded_tile(tmp, available, 180, 89)
+            self.assertEqual(z.shape, (size + 2, size + 2))
+            np.testing.assert_allclose(z[1:-1, -1], size)  # first column of the east tile
+            np.testing.assert_allclose(z[1:-1, 0], 0)  # no west tile: edge repeated
+            slope = horn_slope(z, 0.0)
+            self.assertAlmostEqual(float(slope[4, -1]), float(slope[4, 4]), places=5)
+            self.assertLess(float(slope[4, 0]), float(slope[4, 4]))
+            script = load_script("glo30_slope")
+            self.assertEqual(script.tile_position(tile_name(180 + 1, 89)), (181, 89))
+            self.assertEqual(script.neighbours(tile_name(180, 89), available), [tile_name(181, 89)])
 
     def test_tiles_follow_glo30_naming(self):
         column, row = cells([29.0, 29.9998, -0.5], [-1.0, -1.9998, 0.5])

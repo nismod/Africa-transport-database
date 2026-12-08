@@ -442,26 +442,28 @@ rule download_planet_road_surface:
         """
 
 
-# Copernicus DEM GLO-30 (1 arcsecond), the tiles under the road network.
+# Copernicus DEM GLO-30 (1 arcsecond), every tile in a box around Africa and
+# its islands (Cabo Verde to Rodrigues, Tristan da Cunha to Tunisia).
 # - {INCOMING}/copernicus_glo30/Copernicus_DSM_COG_10_*_DEM.tif, manifest.json
 GLO30_MANIFEST = f"{INCOMING}/copernicus_glo30/manifest.json"
+GLO30_BBOX = "-26,-41,64,38"  # west,south,east,north (tile corners)
 
 
 rule download_copernicus_glo30:
-    """Copernicus GLO-30 DEM tiles under any road topology edge (AWS Open Data).
+    """Copernicus GLO-30 DEM tiles in GLO30_BBOX (AWS Open Data).
 
     https://registry.opendata.aws/copernicus-dem/
     """
     input:
         script="scripts/download/copernicus_glo30.py",
-        road_edges=f"{DATA}/road_topology/edges.parquet",
     output:
         manifest=GLO30_MANIFEST,
     params:
         folder=f"{INCOMING}/copernicus_glo30",
+        bbox=GLO30_BBOX,
     threads: 8
     shell:
         """
-        python {input.script:q} --road-edges {input.road_edges:q} --output-dir {params.folder:q} \
+        python {input.script:q} --bbox={params.bbox} --output-dir {params.folder:q} \
             --manifest {output.manifest:q} --workers {threads}
         """

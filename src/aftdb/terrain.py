@@ -14,15 +14,19 @@ containing its midpoint, and is weighted by its length. Per edge:
   average along-road gradient from ``from_id`` to ``to_id``.
 
 GLO-30 is a surface model (buildings and trees included) on a 1 arcsecond
-grid. Slope is computed per 1° tile with Horn's method, using each row's
-cell size in metres; cells on a tile's outer row/column use one-sided
-differences. Pieces outside the published tiles (open sea) have no value.
+grid. Slope is a derivative computed once per 1° tile (``glo30_slope.py``)
+with Horn's method, using each row's cell size in metres and a one-cell
+border from the neighbouring tiles; only cells at the edge of the published
+tiles (open sea beyond) use one-sided differences. Slope tiles are stored as
+uint16 hundredths of a degree. Pieces outside the published tiles (open sea)
+have no value.
 """
 
 from pathlib import Path
 
 import numpy as np
 import rasterio
+from rasterio.windows import Window
 
 CELL = 1 / 3600
 HALF = CELL / 2
@@ -31,6 +35,8 @@ TILE = 3600
 # offset half a cell), as snail/rasterio (a, b, c, d, e, f).
 TRANSFORM = (CELL, 0.0, -180 - HALF, 0.0, -CELL, 90 + HALF)
 WIDTH, HEIGHT = 360 * TILE, 180 * TILE
+SLOPE_SCALE = 0.01  # degrees per stored unit
+SLOPE_NODATA = 65535
 COLUMNS = [
     "terrain_elevation_start_m", "terrain_elevation_end_m", "terrain_elevation_range_m",
     "terrain_gradient_pct", "terrain_slope_mean_deg", "terrain_slope_p95_deg",
@@ -59,10 +65,19 @@ def metres_per_degree(latitude):
     return lat_m, lon_m
 
 
-def slope_degrees(elevation, top_latitude):
-    """Horn slope (degrees) of a north-up 1-arcsecond elevation array."""
-    z = np.pad(elevation.astype(np.float32), 1, mode="edge")
-    rows = elevation.shape[0]
+def slope_name(dem_name):
+    """The slope tile's name for a DEM tile's name."""
+    return dem_name.replace("_DEM", "_SLOPE")
+
+
+def horn_slope(z, top_latitude):
+    """Horn slope (degrees) of the interior of a padded north-up array.
+
+    ``z`` holds one extra row and column on every side; ``top_latitude`` is
+    the latitude of the top edge of the interior.
+    """
+    z = z.astype(np.float32)
+    rows = z.shape[0] - 2
     latitude = top_latitude - (np.arange(rows) + 0.5) * CELL
     lat_m, lon_m = metres_per_degree(latitude)
     dx = (lon_m * CELL).astype(np.float32)[:, None]
@@ -75,11 +90,50 @@ def slope_degrees(elevation, top_latitude):
     return np.degrees(np.arctan(np.hypot(dzdx, dzdy))).astype(np.float32)
 
 
+def slope_degrees(elevation, top_latitude):
+    """Horn slope (degrees) of a north-up 1-arcsecond array, edges one-sided."""
+    return horn_slope(np.pad(elevation.astype(np.float32), 1, mode="edge"), top_latitude)
+
+
+def padded_tile(directory, available, tile_column, tile_row):
+    """A DEM tile with a one-cell border from its neighbours, and its top latitude.
+
+    Where a neighbour is not published (open sea), the border repeats the
+    tile's own edge cells.
+    """
+    directory = Path(directory)
+    with rasterio.open(directory / f"{tile_name(tile_column, tile_row)}.tif") as dataset:
+        elevation = dataset.read(1)
+        top = dataset.transform.f + HALF
+    rows, columns = elevation.shape
+    z = np.pad(elevation.astype(np.float32), 1, mode="edge")
+    for dr in (-1, 0, 1):
+        for dc in (-1, 0, 1):
+            if (dr, dc) == (0, 0):
+                continue
+            name = tile_name((tile_column + dc) % 360, tile_row + dr)
+            if name not in available:
+                continue
+            with rasterio.open(directory / f"{name}.tif") as dataset:
+                if (dataset.height, dataset.width) != (rows, columns):
+                    continue
+                row = {-1: rows - 1, 0: 0, 1: 0}[dr]
+                column = {-1: columns - 1, 0: 0, 1: 0}[dc]
+                height = rows if dr == 0 else 1
+                width = columns if dc == 0 else 1
+                block = dataset.read(1, window=Window(column, row, width, height))
+            target_rows = {-1: slice(0, 1), 0: slice(1, rows + 1), 1: slice(rows + 1, rows + 2)}[dr]
+            target_columns = {-1: slice(0, 1), 0: slice(1, columns + 1), 1: slice(columns + 1, columns + 2)}[dc]
+            z[target_rows, target_columns] = block
+    return z, top
+
+
 class Tiles:
     """Elevation and slope arrays by tile, loaded on demand, a few kept."""
 
-    def __init__(self, directory, available, keep=6):
-        self.directory = Path(directory)
+    def __init__(self, dem_directory, slope_directory, available, keep=6):
+        self.dem_directory = Path(dem_directory)
+        self.slope_directory = Path(slope_directory)
         self.available = set(available)
         self.keep = keep
         self.cache = {}
@@ -93,10 +147,12 @@ class Tiles:
         if name not in self.available:
             value = None
         else:
-            with rasterio.open(self.directory / f"{name}.tif") as dataset:
+            with rasterio.open(self.dem_directory / f"{name}.tif") as dataset:
                 elevation = dataset.read(1)
-                top = dataset.transform.f + HALF
-            value = (elevation, slope_degrees(elevation, top))
+            with rasterio.open(self.slope_directory / f"{slope_name(name)}.tif") as dataset:
+                stored = dataset.read(1)
+            slope = np.where(stored == SLOPE_NODATA, np.nan, stored * np.float32(SLOPE_SCALE))
+            value = (elevation, slope.astype(np.float32))
         self.cache[key] = value
         while len(self.cache) > self.keep:
             self.cache.pop(next(iter(self.cache)))

@@ -197,7 +197,8 @@ SCOPE_AND_METHODS = [
      "as a tagging error and set to the default."),
     ("Roads: terrain", "Copernicus GLO-30 DEM (1 arcsecond surface model). Each edge "
      "is split at DEM cells (nismod-snail); each piece takes its cell's slope (Horn, "
-     "per 1-degree tile) and elevation, weighted by length. Elevations at the ends "
+     "derived once per 1-degree tile with neighbouring-tile borders, 0.01 degree "
+     "steps) and elevation, weighted by length. Elevations at the ends "
      "are their cells' values. Copernicus DEM (c) DLR e.V. 2010-2014 and (c) Airbus "
      "Defence and Space GmbH 2014-2018, provided under COPERNICUS by the EU and ESA."),
     ("Railways", "Pinned trg-rail base network plus project lines; Isaka-Kigali-"

@@ -351,6 +351,28 @@ ROADS_CORRIDORS = f"{DATA}/roads/road_{{layer}}_corridors.geoparquet"
 ROADS_CORE = f"{DATA}/roads/road_{{layer}}_core.geoparquet"
 ROADS_POI_ACCESS = f"{DATA}/roads/poi_access.geoparquet"
 ROAD_TERRAIN = f"{DATA}/roads/edge_terrain.parquet"
+GLO30_SLOPE_MANIFEST = f"{DATA}/terrain/glo30_slope/manifest.json"
+
+
+rule glo30_slope:
+    """Slope tiles (degrees, Horn) derived once from the GLO-30 DEM tiles,
+    with borders from neighbouring tiles."""
+    input:
+        script=f"{PREPROCESS}/glo30_slope.py",
+        helper="src/aftdb/terrain.py",
+        dem=GLO30_MANIFEST,
+    output:
+        manifest=GLO30_SLOPE_MANIFEST,
+    params:
+        folder=f"{DATA}/terrain/glo30_slope",
+    threads: 16
+    resources:
+        mem_mb=32000,
+    shell:
+        """
+        python -u {input.script:q} --dem-manifest {input.dem:q} --output-dir {params.folder:q} \
+            --manifest {output.manifest:q} --workers {threads}
+        """
 
 
 rule road_terrain:
@@ -361,6 +383,7 @@ rule road_terrain:
         helper="src/aftdb/terrain.py",
         edges=ROAD_TOPOLOGY_EDGES,
         dem=GLO30_MANIFEST,
+        slope=GLO30_SLOPE_MANIFEST,
     output:
         terrain=ROAD_TERRAIN,
     threads: 12
@@ -369,7 +392,7 @@ rule road_terrain:
     shell:
         """
         python -u {input.script:q} --edges {input.edges:q} --dem-manifest {input.dem:q} \
-            --workers {threads} --output {output.terrain:q}
+            --slope-manifest {input.slope:q} --workers {threads} --output {output.terrain:q}
         """
 CORRIDOR_WORKBOOKS = [
     f"{PREPARATION}/corridors/{name}.xlsx"

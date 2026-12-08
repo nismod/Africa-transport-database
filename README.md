@@ -96,8 +96,10 @@ These scripts are particularly important to creating the database:
 4. `facility_access` adds the access roads of airports and ports.
 5. `road_corridors` routes the corridor waypoints of all six corridor
    workbooks on the full topology and adds the routes.
-6. `road_terrain` splits every topology edge at the cells of the Copernicus
-   GLO-30 DEM (nismod-snail) and computes length-weighted slope (mean, 95th
+6. `glo30_slope` derives slope tiles once from the Copernicus GLO-30 DEM (all
+   tiles in a box around Africa; Horn, with borders from neighbouring tiles);
+   `road_terrain` splits every topology edge at the DEM cells (nismod-snail)
+   and computes length-weighted slope (mean, 95th
    percentile, max), elevation range, end elevations and gradient.
 7. `road_core` joins the HeiGIT Planet Road Surface classes (by OSM way), fills
    missing OSM surface tags from Planet 2024, adds terrain, components and
