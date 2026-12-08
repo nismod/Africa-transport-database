@@ -13,6 +13,10 @@ The core network is:
 
 Facility access roads and corridor routes are added in later steps
 (facility_access.py, road_corridors.py).
+
+``--output-poi-access`` records, per point of interest, its nearest road node,
+the distance to it and the IDs of the path edges (for the access maps,
+scripts/plot/facility_access_maps.py).
 """
 
 import json
@@ -39,8 +43,11 @@ POI_IWW = ["IWW port", "IWW ferry terminal", "IWW pier/dock", "IWW yatch club", 
 
 def read_points(population, airports, maritime, iww, railways):
     """All points of interest, as one lon/lat GeoDataFrame with a ``kind``."""
+    cities = read_layer(population, None).rename(
+        columns={"city_id": "id", "Urban Agglomeration": "name"}
+    )
     sources = [
-        ("population", read_layer(population, None), "CONTINENT", ["Africa"]),
+        ("population", cities, "CONTINENT", ["Africa"]),
         ("airport", read_layer(airports, "nodes"), "infra", ["airport"]),
         ("sea port", read_layer(maritime, "nodes"), "infra", ["port"]),
         ("IWW facility", read_layer(iww, "nodes"), "infra", POI_IWW),
@@ -49,7 +56,11 @@ def read_points(population, airports, maritime, iww, railways):
     frames = []
     for kind, frame, column, values in sources:
         frame = frame[frame[column].isin(values)].to_crs(4326)
-        frames.append(gpd.GeoDataFrame({"kind": [kind] * len(frame)}, geometry=frame.geometry.values, crs=4326))
+        frames.append(gpd.GeoDataFrame(
+            {"kind": [kind] * len(frame), "id": frame["id"].astype(str).to_numpy(),
+             "name": frame["name"].to_numpy()},
+            geometry=frame.geometry.values, crs=4326,
+        ))
     points = pd.concat(frames, ignore_index=True)
     return points[~points.geometry.is_empty & points.geometry.notna()]
 
@@ -86,8 +97,9 @@ def full_network_refs(nodes_path, scope_path):
 @click.option("--railways", required=True, type=click.Path(exists=True))
 @click.option("--output-edges", required=True, type=click.Path())
 @click.option("--output-nodes", required=True, type=click.Path())
+@click.option("--output-poi-access", required=True, type=click.Path())
 def main(edges, nodes, scope_path, population, airports, maritime, iww, railways,
-         output_edges, output_nodes):
+         output_edges, output_nodes, output_poi_access):
     graph, table = read_graph(edges)
     from_code = graph.codes(table.from_ref.to_numpy())
     to_code = graph.codes(table.to_ref.to_numpy())
@@ -112,16 +124,24 @@ def main(edges, nodes, scope_path, population, airports, maritime, iww, railways
     node_table = pq.read_table(nodes, columns=["id", "geometry"])
     x, y = point_coordinates(node_table["geometry"])
     position, distance = NearestLonLat(x, y).query(points.geometry.x.values, points.geometry.y.values)
-    targets = graph.codes(node_refs(node_table["id"].take(position)))
-    targets = targets[targets >= 0]
+    points["node_id"] = node_table["id"].take(position).to_numpy(zero_copy_only=False)
+    points["snap_m"] = np.round(distance, 1)
+    points["node_lon"], points["node_lat"] = x[position], y[position]
+    all_targets = graph.codes(node_refs(points.node_id.to_numpy()))
+    targets = all_targets[all_targets >= 0]
     del node_table, x, y
     _, predecessors = graph.search(sources)
     reached = (predecessors[targets] >= 0) | np.isin(targets, sources)
     path_rows = graph.tree_rows(predecessors, targets[reached])
+    point_rows = [
+        graph.path_rows(predecessors, code) if code >= 0 else np.array([], dtype=np.int64)
+        for code in all_targets
+    ]
 
     # Points whose road component has no main road: take the whole component.
     labels = graph.components()
     lone = np.setdiff1d(np.unique(labels[targets[~reached]]), np.unique(labels[sources]))
+    lone_point = (all_targets >= 0) & np.isin(labels[np.maximum(all_targets, 0)], lone)
     component_rows = np.flatnonzero(np.isin(labels[from_code], lone))
     rows = np.union1d(np.flatnonzero(selected), np.union1d(path_rows, component_rows))
     print(
@@ -139,6 +159,18 @@ def main(edges, nodes, scope_path, population, airports, maritime, iww, railways
         raise click.ClickException("Selected edges have endpoints missing from the nodes")
     selected_edges.to_parquet(output_edges, index=False)
     selected_nodes.to_parquet(output_nodes, index=False)
+
+    row_ids = pd.Series(
+        selected_edges.id.to_numpy(), index=np.unique(rows)  # read_rows keeps file order
+    )
+    points["path_edge_ids"] = [row_ids.loc[r].tolist() for r in point_rows]
+    points["path_m"] = [float(np.round(table.length_m.to_numpy()[r].sum(), 1)) for r in point_rows]
+    points["access"] = np.select(
+        [lone_point, np.array([len(r) > 0 for r in point_rows])],
+        ["whole component (no main road)", "path to main road"],
+        "on main road",
+    )
+    points.to_parquet(output_poi_access, index=False)
     print(f"Selected {len(selected_edges):,} edges and {len(selected_nodes):,} nodes")
 
 

@@ -84,6 +84,19 @@ class RoadGraph:
         # Symmetrise once: dijkstra(directed=False) would on every call.
         self.matrix = (matrix + matrix.T).tocsr()
 
+    def reweighted(self, weight_by_row):
+        """The same graph with each kept edge weighted by ``weight_by_row[row]``.
+
+        Parallel edges stay the ones chosen by the original weights.
+        """
+        low, high = np.divmod(self.keys, self.n)
+        weight = np.asarray(weight_by_row, dtype=float)[self.key_rows]
+        matrix = csr_matrix((weight + 1e-6, (low, high)), shape=(self.n, self.n))
+        graph = object.__new__(RoadGraph)
+        graph.__dict__.update(self.__dict__)
+        graph.matrix = (matrix + matrix.T).tocsr()
+        return graph
+
     def codes(self, refs):
         """Vertex codes for OSM node IDs; -1 where a node is not in the graph."""
         refs = np.asarray(refs, dtype=np.int64)

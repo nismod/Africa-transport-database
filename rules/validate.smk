@@ -1,96 +1,33 @@
 """Compare the database against reference datasets.
 
-Comparing road surface and length against the HeiGIT road surface dataset.
+Road surface: OSM tags against HeiGIT's Planet (PlanetScope) and Mapillary
+surface classifications.
 """
 
 
-rule merge_heigit_data:
-    """Merge the per-country HeiGIT road surface GeoPackages into one file.
-
-    NOTE: review this after PR #4 with work by ruojing227-tech
-    """
+rule road_surface_comparison:
+    """Compare road surface classes from OSM, Planet 2024 and Mapillary
+    (HeiGIT), per country and road class, on both road layers."""
     input:
-        script=f"{PREPROCESS}/merge_heigit_data.py",
-        # The script reads all heigit_*_roadsurface_lines.gpkg in this folder.
-        heigit_folder=f"{INCOMING}/randhawa_2025_road_surface",
+        script=f"{PREPROCESS}/road_surface_comparison.py",
+        road_edges=f"{DATA}/roads/africa_roads_edges",
+        mapillary=expand(
+            f"{INCOMING}/randhawa_2025_road_surface/heigit_{{iso3}}_roadsurface_lines.gpkg",
+            iso3=[iso3.lower() for iso3 in AFRICA_ISO3],
+        ),
     output:
-        merged=f"{DATA}/infrastructure/validation_file_merge.geoparquet",
+        table=f"{RESULTS}/road-surface-comparison.csv",
+        countries=f"{RESULTS}/road-surface-comparison-countries.csv",
+        figure=f"{FIGURES}/road_surface_comparison.png",
+    params:
+        mapillary=lambda wildcards, input: " ".join(f"--mapillary {p!r}" for p in input.mapillary),
+    resources:
+        mem_mb=32000,
     shell:
         """
-        python "{input.script}" \
-            --heigit-folder "{input.heigit_folder}" \
-            --output-merged "{output.merged}"
-        """
-
-
-rule heigit_check:
-    """Compare database road surfaces against the merged HeiGIT dataset.
-
-    NOTE: review this after PR #4 with work by ruojing227-tech
-    """
-    input:
-        script=f"{PREPROCESS}/heigit_check.py",
-        database_lines=ROADS_CORE.format(layer="edges"),
-        heigit_lines=f"{DATA}/infrastructure/validation_file_merge.geoparquet",
-        boundaries=f"{DATA}/admin_boundaries/gadm36_levels_gpkg/gadm36_levels_continents.gpkg",
-    output:
-        merged=f"{RESULTS}/merged_validation_datasets.parquet",
-        pivot=f"{RESULTS}/merged_validation_datasets.csv",
-        pivot_corrected=f"{RESULTS}/merged_validation_datasets_corrected.csv",
-    shell:
-        """
-        python "{input.script}" \
-            --database-lines "{input.database_lines}" \
-            --heigit-lines "{input.heigit_lines}" \
-            --boundaries "{input.boundaries}" \
-            --output-merged "{output.merged}" \
-            --output-pivot "{output.pivot}" \
-            --output-pivot-corrected "{output.pivot_corrected}"
-        """
-
-
-rule roads_validation_comparison:
-    """Clip database and HeiGIT roads by country and compare paved lengths."""
-    input:
-        script=f"{PREPROCESS}/roads_validation_comparison.py",
-        database_lines=ROADS_CORE.format(layer="edges"),
-        boundaries=f"{DATA}/admin_boundaries/gadm36_levels_gpkg/gadm36_levels_continents.gpkg",
-        # One HeiGIT file per country is read, if present, from this folder.
-        heigit_folder=f"{INCOMING}/randhawa_2025_road_surface",
-    output:
-        merged=f"{DATA}/infrastructure/merged_validation_datasets.parquet",
-        pivot=f"{DATA}/infrastructure/merged_validation_datasets.csv",
-        counts=f"{DATA}/infrastructure/merged_validation_datasets_counts.csv",
-    shell:
-        """
-        python "{input.script}" \
-            --database-lines "{input.database_lines}" \
-            --boundaries "{input.boundaries}" \
-            --heigit-folder "{input.heigit_folder}" \
-            --output-merged "{output.merged}" \
-            --output-pivot "{output.pivot}" \
-            --output-counts "{output.counts}"
-        """
-
-
-rule plot_heigit_bar_charts:
-    """Bar charts comparing database road surfaces against HeiGIT."""
-    input:
-        script=f"{PLOT}/heigit_bar_charts.py",
-        validation=f"{RESULTS}/merged_validation_datasets_corrected.csv",
-        country_codes=COUNTRY_CODES,
-    output:
-        comparison=f"{FIGURES}/heigit_comparison.png",
-        differences_csv=f"{RESULTS}/merged_validation_datasets_differences.csv",
-        differences=f"{FIGURES}/heigit_difference.png",
-    shell:
-        """
-        python "{input.script}" \
-            --validation "{input.validation}" \
-            --country-codes "{input.country_codes}" \
-            --output-comparison "{output.comparison}" \
-            --output-differences-csv "{output.differences_csv}" \
-            --output-differences "{output.differences}"
+        python {input.script:q} --road-edges {input.road_edges:q} {params.mapillary} \
+            --output-table {output.table:q} --output-countries {output.countries:q} \
+            --output-figure {output.figure:q}
         """
 
 

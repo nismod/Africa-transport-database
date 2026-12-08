@@ -3,7 +3,8 @@
 Both layers have the same columns and Arrow types, so the partitioned
 datasets (``africa_roads_edges/layer=core|minor``) read as one table. Minor
 edges leave the network-derived columns (component, corridor_name,
-access_for) and the cost columns null.
+access_for) and the cost columns null. Both carry the Planet surface columns
+(aftdb.surface) and the terrain metrics (aftdb.terrain).
 """
 
 import json
@@ -15,6 +16,7 @@ import pyarrow.parquet as pq
 import shapely
 
 from aftdb.costs import cost_columns
+from aftdb.terrain import COLUMNS as TERRAIN_COLUMNS
 
 COST_COLUMNS = cost_columns(["replacement", "upgrade", "maintenance"])
 
@@ -26,7 +28,10 @@ EDGE_FIELDS = [
     ("osm_way_id", _INT), ("tag_highway", _STRING), ("tag_surface", _STRING),
     ("tag_bridge", _STRING), ("tag_maxspeed", _FLOAT), ("tag_lanes", _FLOAT),
     ("bridge", pa.bool_()), ("paved", pa.bool_()), ("material", _STRING),
-    ("lanes", pa.int32()), ("asset_type", _STRING),
+    ("lanes", pa.int32()), ("asset_type", _STRING), ("surface_source", _STRING),
+    ("planet_surface_2024", _STRING), ("planet_surface_2020", _STRING),
+    ("planet_width_class", _INT),
+    *((c, pa.float32()) for c in TERRAIN_COLUMNS),
     *((c, _FLOAT) for c in COST_COLUMNS),
     ("source", _STRING), ("geometry", pa.binary()),
 ]
@@ -83,11 +88,27 @@ def tidy_edges(edges, osm_snapshot):
         edges["source"] = other
     for name, kind in EDGE_FIELDS:
         if name not in edges:
+            floating = kind in (_FLOAT, pa.float32())
             edges[name] = pd.Series(
-                np.nan if kind == _FLOAT else None, index=edges.index,
-                dtype="float64" if kind == _FLOAT else ("Int64" if kind == _INT else object),
+                np.nan if floating else None, index=edges.index,
+                dtype="float64" if floating else ("Int64" if kind == _INT else object),
             )
     return edges[EDGE_COLUMNS]
+
+
+def add_attributes(edges, planet, terrain):
+    """Planet surface columns (with the surface fill) and terrain metrics.
+
+    ``terrain`` is a DataFrame with ``id`` and the terrain columns, or None.
+    """
+    from aftdb.surface import add_surface
+
+    edges = add_surface(edges, planet)
+    if terrain is not None:
+        values = terrain.set_index("id").reindex(edges.id)
+        for name in TERRAIN_COLUMNS:
+            edges[name] = values[name].to_numpy()
+    return edges
 
 
 def tidy_nodes(nodes, osm_snapshot):

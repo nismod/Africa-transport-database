@@ -416,41 +416,55 @@ rule download_heigit_road_surface_all:
         ),
 
 
-rule download_gadm:
-    """GADM 3.6 administrative areas, all levels in one GeoPackage.
+# HeiGIT Planet Road Surface (PlanetScope-derived surface, width, passability)
+# - {INCOMING}/heigit_planet_road_surface/{ISO3}.gpkg, manifest.json
+# In scope: the 54 African states, the African territories, and Spain and
+# Portugal for the Canaries and Madeira (joined on OSM way ID, so only ways in
+# the Africa extract are used).
+PLANET_SURFACE_ISO3 = AFRICA_ISO3 + ["ESH", "MYT", "REU", "SHN", "ESP", "PRT"]
+PLANET_SURFACE_MANIFEST = f"{INCOMING}/heigit_planet_road_surface/manifest.json"
 
-    See https://gadm.org/
+
+rule download_planet_road_surface:
+    """HeiGIT Planet Road Surface, one GeoPackage per country from HDX.
+
+    https://data.humdata.org/organization/heidelberg-institute-for-geoinformation-technology
+    Licence: non-commercial use only (PlanetScope derivative).
     """
+    input:
+        script="scripts/download/planet_road_surface.py",
     output:
-        levels=f"{DATA}/admin_boundaries/gadm36_levels_gpkg/gadm36_levels.gpkg",
+        manifest=PLANET_SURFACE_MANIFEST,
     params:
-        url="https://geodata.ucdavis.edu/gadm/gadm3.6/gadm36_levels_gpkg.zip",
-        folder=f"{DATA}/admin_boundaries/gadm36_levels_gpkg",
+        iso3=",".join(PLANET_SURFACE_ISO3),
+        folder=f"{INCOMING}/heigit_planet_road_surface",
     shell:
         """
-        mkdir -p "{params.folder}"
-        curl -fsSL "{params.url}" -o "{params.folder}/gadm36_levels_gpkg.zip"
-        unzip -o -q -j "{params.folder}/gadm36_levels_gpkg.zip" -d "{params.folder}"
-        rm "{params.folder}/gadm36_levels_gpkg.zip"
+        python {input.script:q} --iso3 {params.iso3} --output-dir {params.folder:q} \
+            --manifest {output.manifest:q}
         """
 
 
-rule gadm_continents:
-    """Add the ISO_A3 and continent columns the validation scripts select on."""
+# Copernicus DEM GLO-30 (1 arcsecond), the tiles under the road network.
+# - {INCOMING}/copernicus_glo30/Copernicus_DSM_COG_10_*_DEM.tif, manifest.json
+GLO30_MANIFEST = f"{INCOMING}/copernicus_glo30/manifest.json"
+
+
+rule download_copernicus_glo30:
+    """Copernicus GLO-30 DEM tiles under any road topology edge (AWS Open Data).
+
+    https://registry.opendata.aws/copernicus-dem/
+    """
     input:
-        levels=f"{DATA}/admin_boundaries/gadm36_levels_gpkg/gadm36_levels.gpkg",
+        script="scripts/download/copernicus_glo30.py",
+        road_edges=f"{DATA}/road_topology/edges.parquet",
     output:
-        boundaries=f"{DATA}/admin_boundaries/gadm36_levels_gpkg/gadm36_levels_continents.gpkg",
-    run:
-        import country_converter as coco
-        import geopandas as gpd
-        boundaries = gpd.read_file(input.levels, layer="level0")
-        boundaries = boundaries.rename(columns={"GID_0": "ISO_A3", "NAME_0": "NAME"})
-        boundaries["CONTINENT"] = coco.CountryConverter().convert(
-            names=boundaries["ISO_A3"].values.tolist(), src="ISO3", to="continent"
-        )
-        boundaries.to_file(output.boundaries, driver="GPKG")
-
-
-
-
+        manifest=GLO30_MANIFEST,
+    params:
+        folder=f"{INCOMING}/copernicus_glo30",
+    threads: 8
+    shell:
+        """
+        python {input.script:q} --road-edges {input.road_edges:q} --output-dir {params.folder:q} \
+            --manifest {output.manifest:q} --workers {threads}
+        """

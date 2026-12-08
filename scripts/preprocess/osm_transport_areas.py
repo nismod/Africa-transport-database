@@ -2,7 +2,9 @@
 
 Airports: ``aeroway`` aerodrome, terminal, apron and hangar areas, and runway,
 stopway and taxiway ways. Ports: ``landuse=port|harbour``,
-``industrial=port|harbour`` and ``harbour=yes`` areas. Generic
+``industrial=port|harbour`` and ``harbour=yes`` areas. Rail stations:
+``railway=station`` and ``building=train_station`` areas (for the facility
+access maps; kind ``rail_station``). Generic
 ``landuse=industrial`` is deliberately not used: it would also pick up
 refineries and factories next to ports.
 
@@ -35,6 +37,8 @@ def kind(tags):
     for key, values in PORT_TAGS.items():
         if tags.get(key) in values:
             return "port_area"
+    if tags.get("railway") == "station" or tags.get("building") == "train_station":
+        return "rail_station"
     return None
 
 

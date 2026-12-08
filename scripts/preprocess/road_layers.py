@@ -29,7 +29,15 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from aftdb.roadgraph import to_geodataframe
-from aftdb.roads import EDGE_SCHEMA, NODE_SCHEMA, tidy_edges, tidy_nodes, to_table
+from aftdb.roads import (
+    EDGE_SCHEMA,
+    NODE_SCHEMA,
+    add_attributes,
+    tidy_edges,
+    tidy_nodes,
+    to_table,
+)
+from aftdb.surface import read_planet
 
 
 def reset(directory):
@@ -41,9 +49,10 @@ def reset(directory):
     return directory
 
 
-def write_minor(topology, core_ids, directory, schema, tidy, osm_snapshot):
+def write_minor(topology, core_ids, directory, schema, tidy, osm_snapshot, enrich=None):
     """Topology rows not in ``core_ids``, one part per row group; their count,
-    length (edges only) and every from/to node ID they use."""
+    length (edges only) and every from/to node ID they use. ``enrich(frame,
+    group)`` adds attributes to a row group's rows before tidying."""
     source = pq.ParquetFile(topology)
     count, length, ends = 0, 0.0, []
     for group in range(source.num_row_groups):
@@ -51,7 +60,10 @@ def write_minor(topology, core_ids, directory, schema, tidy, osm_snapshot):
         table = table.filter(pc.invert(pc.is_in(table["id"], value_set=core_ids)))
         if len(table) == 0:
             continue
-        frame = tidy(to_geodataframe(table, topology), osm_snapshot)
+        frame = to_geodataframe(table, topology)
+        if enrich is not None:
+            frame = enrich(frame, group)
+        frame = tidy(frame, osm_snapshot)
         pq.write_table(
             to_table(frame, schema),
             Path(directory) / "layer=minor" / f"part-{group:04d}.parquet",
@@ -70,13 +82,17 @@ def write_minor(topology, core_ids, directory, schema, tidy, osm_snapshot):
 @click.option("--core-nodes", required=True, type=click.Path(exists=True))
 @click.option("--topology-edges", required=True, type=click.Path(exists=True))
 @click.option("--topology-nodes", required=True, type=click.Path(exists=True))
+@click.option("--planet-manifest", required=True, type=click.Path(exists=True))
+@click.option("--terrain", required=True, type=click.Path(exists=True),
+              help="Edge terrain metrics, in topology row order")
 @click.option("--osm-snapshot", required=True)
 @click.option("--output-edges-dataset", required=True, type=click.Path())
 @click.option("--output-nodes-dataset", required=True, type=click.Path())
 @click.option("--output-network", required=True, type=click.Path())
 @click.option("--output-report", required=True, type=click.Path())
-def main(core_edges, core_nodes, topology_edges, topology_nodes, osm_snapshot,
-         output_edges_dataset, output_nodes_dataset, output_network, output_report):
+def main(core_edges, core_nodes, topology_edges, topology_nodes, planet_manifest, terrain,
+         osm_snapshot, output_edges_dataset, output_nodes_dataset, output_network,
+         output_report):
     errors = []
     edges_dir, nodes_dir = reset(output_edges_dataset), reset(output_nodes_dataset)
     core_edge_table = pq.read_table(core_edges)
@@ -88,8 +104,17 @@ def main(core_edges, core_nodes, topology_edges, topology_nodes, osm_snapshot,
     core_edge_ids = core_edge_table["id"].combine_chunks()
     core_node_ids = core_node_table["id"].combine_chunks()
 
+    planet = read_planet(planet_manifest)
+    terrain_file = pq.ParquetFile(terrain)
+    if terrain_file.metadata.num_rows != pq.ParquetFile(topology_edges).metadata.num_rows:
+        raise click.ClickException("The terrain table does not match the topology edges")
+
+    def enrich(frame, group):
+        # The terrain table has the topology's row groups, in the same order.
+        return add_attributes(frame, planet, terrain_file.read_row_group(group).to_pandas())
+
     minor_edges, minor_km, ends = write_minor(
-        topology_edges, core_edge_ids, edges_dir, EDGE_SCHEMA, tidy_edges, osm_snapshot
+        topology_edges, core_edge_ids, edges_dir, EDGE_SCHEMA, tidy_edges, osm_snapshot, enrich
     )
     minor_km /= 1000
     print(f"Minor edges: {minor_edges:,} ({minor_km:,.0f} km)", flush=True)

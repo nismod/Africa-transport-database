@@ -5,6 +5,7 @@ channels:
 dependencies:
   - python=3.13
   - cartopy
+  - contextily
   - awscli
   - click
   - country_converter
@@ -26,6 +27,7 @@ dependencies:
   - pip
   - pip:
       - -e .
+      - nismod-snail==0.5.4
       - snkit @ git+https://github.com/nismod/snkit.git@794b8935055b094b4ec961dcfbd412eae3dee0a1
   - pyarrow
   - pyogrio
@@ -33,6 +35,7 @@ dependencies:
   - pyrosm
   - python-igraph
   - quackosm
+  - rasterio
   - requests
   - ruff
   - rust

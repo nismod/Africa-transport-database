@@ -126,6 +126,13 @@ rule all:
         expand(f"{DATA}/zenodo/next/{{dataset}}", dataset=PACKAGE_DATASETS),
 
 
+rule review_maps:
+    """Review maps: facility access close-ups and corridor before/after routes."""
+    input:
+        f"{FIGURES}/facility_access",
+        f"{FIGURES}/corridor_review",
+
+
 include: "rules/download.smk"
 include: "rules/process.smk"
 include: "rules/validate.smk"

@@ -16,7 +16,7 @@ build a layer live in ``validate.smk`` instead.
 
 
 rule osm_transport_areas:
-    """Extract airport (aeroway) and port areas from the Africa OSM PBF extract."""
+    """Extract airport (aeroway), port and rail station areas from the Africa OSM PBF extract."""
     input:
         script=f"{PREPROCESS}/osm_transport_areas.py",
         pbf=OSM_AFRICA_PBF,
@@ -29,6 +29,8 @@ rule osm_transport_areas:
             "wr/landuse=port,harbour",
             "wr/industrial=port,harbour",
             "wr/harbour=yes",
+            "wr/railway=station",
+            "wr/building=train_station",
         ]),
     shell:
         """
@@ -324,6 +326,7 @@ rule road_topology:
         script=f"{PREPROCESS}/road_topology_countries.py",
         pbf=f"{INCOMING}/osm/africa-roads-{OSM_SNAPSHOT}.osm.pbf",
         countries=AFRICA_ADM0,
+        scope=AFRICA_SCOPE,
     output:
         raw_edges=temp(f"{DATA}/road_topology/raw_edges.parquet"),
         raw_nodes=temp(f"{DATA}/road_topology/raw_nodes.parquet"),
@@ -335,7 +338,7 @@ rule road_topology:
         """
         {input.tool:q} {input.pbf:q} {output.raw_edges:q} {output.raw_nodes:q}
         python {input.script:q} --edges {output.raw_edges:q} --nodes {output.raw_nodes:q} \
-            --countries {input.countries:q} \
+            --countries {input.countries:q} --scope {input.scope:q} \
             --output-edges {output.edges:q} --output-nodes {output.nodes:q}
         """
 
@@ -346,6 +349,28 @@ ROADS_SELECTED = f"{DATA}/roads/road_{{layer}}_selected.geoparquet"
 ROADS_ACCESS = f"{DATA}/roads/road_{{layer}}_access.geoparquet"
 ROADS_CORRIDORS = f"{DATA}/roads/road_{{layer}}_corridors.geoparquet"
 ROADS_CORE = f"{DATA}/roads/road_{{layer}}_core.geoparquet"
+ROADS_POI_ACCESS = f"{DATA}/roads/poi_access.geoparquet"
+ROAD_TERRAIN = f"{DATA}/roads/edge_terrain.parquet"
+
+
+rule road_terrain:
+    """Terrain metrics for every topology edge from the Copernicus GLO-30 DEM:
+    edges split at DEM cells (snail), slope and elevation aggregated by length."""
+    input:
+        script=f"{PREPROCESS}/road_terrain.py",
+        helper="src/aftdb/terrain.py",
+        edges=ROAD_TOPOLOGY_EDGES,
+        dem=GLO30_MANIFEST,
+    output:
+        terrain=ROAD_TERRAIN,
+    threads: 12
+    resources:
+        mem_mb=48000,
+    shell:
+        """
+        python -u {input.script:q} --edges {input.edges:q} --dem-manifest {input.dem:q} \
+            --workers {threads} --output {output.terrain:q}
+        """
 CORRIDOR_WORKBOOKS = [
     f"{PREPARATION}/corridors/{name}.xlsx"
     for name in ("road_corridors", "Lobito_corridor", "MDG_corridor", "NS_corridor",
@@ -369,6 +394,7 @@ rule road_selection:
         railways=f"{DATA}/infrastructure/africa_railways_network.gpkg",
     output:
         **layer_files(ROADS_SELECTED),
+        poi_access=ROADS_POI_ACCESS,
     resources:
         mem_mb=40000,
     params:
@@ -380,7 +406,8 @@ rule road_selection:
             --scope {input.scope:q} --population {input.population:q} \
             --airports "{params.airports}" --maritime "{params.maritime}" \
             --iww {input.iww:q} --railways {input.railways:q} \
-            --output-edges {output.edges:q} --output-nodes {output.nodes:q}
+            --output-edges {output.edges:q} --output-nodes {output.nodes:q} \
+            --output-poi-access {output.poi_access:q}
         """
 
 
@@ -445,6 +472,7 @@ rule road_corridors:
     output:
         **layer_files(ROADS_CORRIDORS, "road_"),
         legs=f"{RESULTS}/road-corridor-routing.csv",
+        review=f"{RESULTS}/road-corridor-review.gpkg",
     resources:
         mem_mb=40000,
     params:
@@ -456,7 +484,7 @@ rule road_corridors:
             {params.workbooks} --boundaries {input.boundaries:q} \
             --authored-edits {input.authored_edits:q} \
             --output-edges {output.road_edges:q} --output-nodes {output.road_nodes:q} \
-            --output-legs {output.legs:q}
+            --output-legs {output.legs:q} --output-review {output.review:q}
         """
 
 
@@ -469,6 +497,9 @@ rule road_core:
         **layer_files(ROADS_CORRIDORS, "road_"),
         costs=f"{PREPARATION}/costs/Roads_Costs.xlsx",
         parameters="cost_parameters.json",
+        surface_helper="src/aftdb/surface.py",
+        planet=PLANET_SURFACE_MANIFEST,
+        terrain=ROAD_TERRAIN,
     output:
         **layer_files(ROADS_CORE, "road_"),
     params:
@@ -479,6 +510,7 @@ rule road_core:
         """
         python {input.script:q} --edges {input.road_edges:q} --nodes {input.road_nodes:q} \
             --costs {input.costs:q} --parameters {input.parameters:q} \
+            --planet-manifest {input.planet:q} --terrain {input.terrain:q} \
             --osm-snapshot {params.osm_snapshot} \
             --output-edges {output.road_edges:q} --output-nodes {output.road_nodes:q}
         """
@@ -494,6 +526,8 @@ rule road_layers:
         **layer_files(ROADS_CORE, "core_"),
         topology_edges=ROAD_TOPOLOGY_EDGES,
         topology_nodes=ROAD_TOPOLOGY_NODES,
+        planet=PLANET_SURFACE_MANIFEST,
+        terrain=ROAD_TERRAIN,
     output:
         edges=directory(f"{DATA}/roads/africa_roads_edges"),
         nodes=directory(f"{DATA}/roads/africa_roads_nodes"),
@@ -507,6 +541,7 @@ rule road_layers:
         """
         python {input.script:q} --core-edges {input.core_edges:q} --core-nodes {input.core_nodes:q} \
             --topology-edges {input.topology_edges:q} --topology-nodes {input.topology_nodes:q} \
+            --planet-manifest {input.planet:q} --terrain {input.terrain:q} \
             --osm-snapshot {params.osm_snapshot} \
             --output-edges-dataset {output.edges:q} --output-nodes-dataset {output.nodes:q} \
             --output-network {output.network:q} --output-report {output.report:q}

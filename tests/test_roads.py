@@ -16,6 +16,7 @@ from click.testing import CliRunner
 from shapely.geometry import LineString, Point, box
 
 from aftdb.roadgraph import RoadGraph, node_refs, read_rows
+from aftdb.terrain import COLUMNS as TERRAIN_COLUMNS
 from aftdb.roads import (
     EDGE_SCHEMA,
     NODE_SCHEMA,
@@ -61,9 +62,12 @@ class RoadTopologyToolTests(unittest.TestCase):
         subprocess.run([str(TOOL), str(osm), str(raw_edges), str(raw_nodes)], check=True,
                        capture_output=True)
         edges, nodes = root / "edges.parquet", root / "nodes.parquet"
+        scope = root / "scope.json"
+        scope.write_text(json.dumps({"include_parts": []}))
         subprocess.run(
             [sys.executable, str(ROOT / "scripts/preprocess/road_topology_countries.py"),
              "--edges", str(raw_edges), "--nodes", str(raw_nodes), "--countries", str(countries),
+             "--scope", str(scope),
              "--output-edges", str(edges), "--output-nodes", str(nodes)],
             check=True, capture_output=True,
         )
@@ -200,11 +204,16 @@ class RoadLayerTests(unittest.TestCase):
             core_nodes = tidy_nodes(nodes.iloc[:3].copy(), "20260928")
             write_geoparquet(core, root / "core_edges.parquet", EDGE_SCHEMA)
             write_geoparquet(core_nodes, root / "core_nodes.parquet", NODE_SCHEMA)
+            (root / "planet.json").write_text(json.dumps({"countries": []}))
+            terrain = pd.DataFrame({"id": edges.id, **{c: np.float32(1.5) for c in TERRAIN_COLUMNS}})
+            terrain.to_parquet(root / "terrain.parquet", index=False)
             result = CliRunner().invoke(write_layers, [
                 "--core-edges", str(root / "core_edges.parquet"),
                 "--core-nodes", str(root / "core_nodes.parquet"),
                 "--topology-edges", str(root / "edges.parquet"),
                 "--topology-nodes", str(root / "nodes.parquet"),
+                "--planet-manifest", str(root / "planet.json"),
+                "--terrain", str(root / "terrain.parquet"),
                 "--osm-snapshot", "20260928",
                 "--output-edges-dataset", str(root / "africa_roads_edges"),
                 "--output-nodes-dataset", str(root / "africa_roads_nodes"),
@@ -224,6 +233,8 @@ class RoadLayerTests(unittest.TestCase):
             self.assertTrue(minor.component.isna().all())
             self.assertTrue(minor.replacement_median_usd.isna().all())
             self.assertEqual(sorted(minor.id), ["lone", "track"])
+            self.assertTrue((minor.terrain_slope_mean_deg == 1.5).all())
+            self.assertEqual(set(minor.surface_source), {"class default"})
             all_nodes = set(pq.read_table(root / "africa_roads_nodes")["id"].to_pylist())
             self.assertTrue(set(frame.from_id) | set(frame.to_id) <= all_nodes)
             self.assertEqual(frame.set_index("id").tag_maxspeed.isna().tolist(),

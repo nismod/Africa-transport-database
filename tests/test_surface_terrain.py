@@ -1,0 +1,106 @@
+"""Tests for the Planet surface fill (aftdb.surface), terrain metrics
+(aftdb.terrain), the scope-part relabel and graph reweighting."""
+
+import importlib.util
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import shapely
+from shapely.geometry import LineString, Point
+
+from aftdb.roadgraph import RoadGraph
+from aftdb.surface import add_surface
+from aftdb.terrain import TILE, cells, group_range, slope_degrees, tile_name, weighted_stats
+
+
+def load_script(name):
+    path = Path(__file__).parents[1] / "scripts" / "preprocess" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class SurfaceTests(unittest.TestCase):
+    def test_planet_fills_only_missing_tags(self):
+        edges = pd.DataFrame({
+            "osm_way_id": [1, 2, 3, 4, 5],
+            "tag_surface": ["asphalt", None, None, None, ""],
+            "paved": [True, False, True, False, False],
+            "material": ["asphalt", "gravel", "asphalt", "gravel", "gravel"],
+            "bridge": [False, False, False, True, False],
+        })
+        planet = pd.DataFrame({
+            "osm_way_id": [1, 2, 3, 4],
+            "planet_surface_2024": ["unpaved", "paved", "unpaved", "paved"],
+            "planet_surface_2020": ["unpaved", "unpaved", "unknown", "paved"],
+            "planet_width_class": pd.array([3, 2, None, 1], dtype="Int64"),
+        })
+        result = add_surface(edges, planet)
+        self.assertEqual(result.paved.tolist(), [True, True, False, True, False])
+        self.assertEqual(result.material.tolist(), ["asphalt", "asphalt", "gravel", "asphalt", "gravel"])
+        self.assertEqual(result.asset_type.tolist(),
+                         ["road_paved", "road_paved", "road_unpaved", "road_bridge", "road_unpaved"])
+        self.assertEqual(result.surface_source.tolist(),
+                         ["OSM surface tag", "Planet 2024", "Planet 2024", "Planet 2024", "class default"])
+        self.assertEqual(result.planet_surface_2020.tolist()[:2], ["unpaved", "unpaved"])
+
+
+class TerrainTests(unittest.TestCase):
+    def test_weighted_stats(self):
+        group = np.array([0, 0, 0, 1, 1, 2])
+        weight = np.array([1.0, 1.0, 8.0, 1.0, 1.0, 1.0])
+        value = np.array([1.0, 5.0, 2.0, 3.0, np.nan, 7.0])
+        mean, p95, maximum = weighted_stats(group, weight, value, 4)
+        np.testing.assert_allclose(mean[:3], [2.2, 3.0, 7.0])
+        np.testing.assert_allclose(p95[:3], [5.0, 3.0, 7.0])
+        np.testing.assert_allclose(maximum[:3], [5.0, 3.0, 7.0])
+        self.assertTrue(np.isnan(mean[3]) and np.isnan(p95[3]))
+        np.testing.assert_allclose(group_range(group, value, 4)[:3], [4.0, 0.0, 0.0])
+        self.assertTrue(np.isnan(weighted_stats(group, weight, value * np.nan, 4)[0]).all())
+
+    def test_slope_of_a_plane(self):
+        # 1 m per cell eastwards at the equator: atan(1 / 30.9 m).
+        elevation = np.tile(np.arange(10, dtype=np.float32), (10, 1))
+        self.assertAlmostEqual(float(slope_degrees(elevation, 0.0)[5, 5]), 1.852, places=2)
+
+    def test_tiles_follow_glo30_naming(self):
+        column, row = cells([29.0, 29.9998, -0.5], [-1.0, -1.9998, 0.5])
+        names = [tile_name(c // TILE, r // TILE) for c, r in zip(column, row)]
+        self.assertEqual(names[:2], ["Copernicus_DSM_COG_10_S02_00_E029_00_DEM"] * 2)
+        self.assertEqual(names[2], "Copernicus_DSM_COG_10_N00_00_W001_00_DEM")
+
+
+class RelabelTests(unittest.TestCase):
+    def test_scope_part_nodes_take_the_part_code(self):
+        module = load_script("road_topology_countries")
+        scope = {"include_parts": [
+            {"name": "Réunion", "source_iso3": "FRA", "iso3": "REU", "bbox": [55.1, -21.5, 56.0, -20.8]},
+            {"name": "Canaries", "source_iso3": "ESP", "iso3": "ESP", "bbox": [-18.5, 27.4, -13.2, 29.6]},
+        ]}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "scope.json"
+            path.write_text(json.dumps(scope))
+            points = shapely.points([(55.5, -21.0), (2.0, 46.0), (55.5, -21.0)])
+            iso3 = np.array(["FRA", "FRA", "REU"], dtype=object)
+            result = module.relabel_scope_parts(points, iso3, path)
+        self.assertEqual(result.tolist(), ["REU", "FRA", "REU"])
+
+
+class GraphTests(unittest.TestCase):
+    def test_reweighted_routes_by_the_new_weights(self):
+        # Two routes 0-1-3 (cheap by cost) and 0-2-3 (short by length).
+        graph = RoadGraph(np.array([0, 1, 0, 2]), np.array([1, 3, 2, 3]),
+                          np.array([1.0, 1.0, 5.0, 5.0]), np.arange(4))
+        self.assertEqual(sorted(graph.route(0, [3])[0]), [0, 1])
+        lengths = np.array([10.0, 10.0, 2.0, 2.0])
+        self.assertEqual(sorted(graph.reweighted(lengths).route(0, [3])[0]), [2, 3])
+        self.assertEqual(sorted(graph.route(0, [3])[0]), [0, 1])
+
+
+if __name__ == "__main__":
+    unittest.main()

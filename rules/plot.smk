@@ -204,3 +204,47 @@ rule maps_graphs_transport:
             --ccg-countries "{input.ccg_countries}" \
             --output-figure "{output.figure}"
         """
+
+
+# ---------------------------------------------------------------------------
+# review maps
+# ---------------------------------------------------------------------------
+
+TILE_CACHE = f"{INCOMING}/map_tiles"
+
+
+rule plot_facility_access:
+    """Close-up satellite maps of each airport, port, IWW facility and rail
+    station: its OSM areas, anchor node, access links and access paths."""
+    input:
+        script=f"{PLOT}/facility_access_maps.py",
+        anchors=f"{RESULTS}/facility-anchors.csv",
+        links=f"{DATA}/infrastructure/africa_facility_access_links.gpkg",
+        poi_access=ROADS_POI_ACCESS,
+        road_edges=ROADS_CORE.format(layer="edges"),
+        areas=f"{DATA}/osm/africa_transport_areas.geoparquet",
+    output:
+        maps=directory(f"{FIGURES}/facility_access"),
+    threads: 8
+    shell:
+        """
+        python {input.script:q} --anchors {input.anchors:q} --links {input.links:q} \
+            --poi-access {input.poi_access:q} --road-edges {input.road_edges:q} \
+            --areas {input.areas:q} --tile-cache {TILE_CACHE:q} --workers {threads} \
+            --output-dir {output.maps:q}
+        """
+
+
+rule plot_corridor_review:
+    """Before (plain length) and after (class penalty) maps of the
+    supplementary corridor routes."""
+    input:
+        script=f"{PLOT}/corridor_route_review.py",
+        review=f"{RESULTS}/road-corridor-review.gpkg",
+    output:
+        maps=directory(f"{FIGURES}/corridor_review"),
+    shell:
+        """
+        python {input.script:q} --review {input.review:q} --tile-cache {TILE_CACHE:q} \
+            --output-dir {output.maps:q}
+        """

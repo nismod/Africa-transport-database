@@ -2,7 +2,9 @@
 
 Takes the selected network after facility access paths and corridor routes
 are added. Paved status, material, lanes and asset type come from the
-topology (tools/road_topology); this step adds connected components, border
+topology (tools/road_topology), with missing OSM surfaces filled from Planet
+2024 (aftdb.surface); this step adds the Planet surface columns and terrain
+metrics (aftdb.terrain), connected components, border
 flags, the source citation and replacement/upgrade/maintenance costs
 (aftdb.costs), and writes edges and nodes in the published schema
 (aftdb.roads).
@@ -12,13 +14,18 @@ import click
 import geopandas as gpd
 import numpy as np
 import pandas as pd
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
 
 from aftdb.costs import cost_groups, load_parameters, road_costs
 from aftdb.roadgraph import RoadGraph, node_refs
+from aftdb.surface import read_planet
 from aftdb.roads import (
     COST_COLUMNS,
     EDGE_SCHEMA,
     NODE_SCHEMA,
+    add_attributes,
     tidy_edges,
     tidy_nodes,
     write_geoparquet,
@@ -30,10 +37,13 @@ from aftdb.roads import (
 @click.option("--nodes", required=True, type=click.Path(exists=True))
 @click.option("--costs", required=True, type=click.Path(exists=True))
 @click.option("--parameters", required=True, type=click.Path(exists=True))
+@click.option("--planet-manifest", required=True, type=click.Path(exists=True))
+@click.option("--terrain", required=True, type=click.Path(exists=True), help="Edge terrain metrics")
 @click.option("--osm-snapshot", required=True)
 @click.option("--output-edges", required=True, type=click.Path())
 @click.option("--output-nodes", required=True, type=click.Path())
-def main(edges, nodes, costs, parameters, osm_snapshot, output_edges, output_nodes):
+def main(edges, nodes, costs, parameters, planet_manifest, terrain, osm_snapshot,
+         output_edges, output_nodes):
     edges = gpd.read_parquet(edges)
     nodes = gpd.read_parquet(nodes)
     if edges.id.duplicated().any() or nodes.id.duplicated().any():
@@ -51,6 +61,11 @@ def main(edges, nodes, costs, parameters, osm_snapshot, output_edges, output_nod
     edges = edges.assign(component=labels[graph.codes(from_ref)])
     print(f"{len(np.unique(labels)):,} connected components", flush=True)
 
+    terrain = pq.read_table(terrain)
+    terrain = terrain.filter(pc.is_in(terrain["id"], value_set=pa.array(edges.id.to_numpy(), pa.string())))
+    edges = add_attributes(edges, read_planet(planet_manifest), terrain.to_pandas())
+    print(edges.groupby(["tag_highway", "surface_source"]).length_m.sum().div(1000).round(0)
+          .unstack().to_string(), flush=True)
     edges = tidy_edges(edges, osm_snapshot)
     priced = road_costs(
         cost_groups(edges), pd.read_excel(costs, sheet_name=None), load_parameters(parameters)
