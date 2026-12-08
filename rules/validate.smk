@@ -11,21 +11,16 @@ rule road_surface_comparison:
     input:
         script=f"{PREPROCESS}/road_surface_comparison.py",
         road_edges=f"{DATA}/roads/africa_roads_edges",
-        mapillary=expand(
-            f"{INCOMING}/randhawa_2025_road_surface/heigit_{{iso3}}_roadsurface_lines.gpkg",
-            iso3=[iso3.lower() for iso3 in AFRICA_ISO3],
-        ),
+        mapillary=MAPILLARY_SURFACE_MANIFEST,
     output:
         table=f"{RESULTS}/road-surface-comparison.csv",
         countries=f"{RESULTS}/road-surface-comparison-countries.csv",
         figure=f"{FIGURES}/road_surface_comparison.png",
-    params:
-        mapillary=lambda wildcards, input: " ".join(f"--mapillary {p!r}" for p in input.mapillary),
     resources:
         mem_mb=32000,
     shell:
         """
-        python {input.script:q} --road-edges {input.road_edges:q} {params.mapillary} \
+        python {input.script:q} --road-edges {input.road_edges:q} --mapillary-manifest {input.mapillary:q} \
             --output-table {output.table:q} --output-countries {output.countries:q} \
             --output-figure {output.figure:q}
         """

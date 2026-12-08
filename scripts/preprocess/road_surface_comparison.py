@@ -19,6 +19,8 @@ Planet (``surface_source``); and a chart of agreement by country.
 
 from pathlib import Path
 
+import json
+
 import click
 import matplotlib
 
@@ -48,9 +50,11 @@ def osm_class(tags):
     return np.select([tags.isin(OSM_PAVED), tags.isin(OSM_UNPAVED)], CLASSES, "none")
 
 
-def read_mapillary(paths):
+def read_mapillary(manifest_path):
+    manifest = json.loads(Path(manifest_path).read_text())
     frames = []
-    for path in paths:
+    for country in manifest["countries"]:
+        path = Path(manifest_path).parent / country["file"]
         frame = pyogrio.read_dataframe(path, columns=["osm_id", "osm_type", "pred_class"],
                                        read_geometry=False)
         frame = frame[frame.osm_type.astype(str).str.startswith("way") & frame.osm_id.notna()]
@@ -88,18 +92,18 @@ def summarise(frame, keys):
 
 @click.command()
 @click.option("--road-edges", required=True, type=click.Path(exists=True), help="Road edges dataset (core and minor)")
-@click.option("--mapillary", "mapillary_paths", multiple=True, required=True, type=click.Path(exists=True))
+@click.option("--mapillary-manifest", required=True, type=click.Path(exists=True))
 @click.option("--output-table", required=True, type=click.Path())
 @click.option("--output-countries", required=True, type=click.Path())
 @click.option("--output-figure", required=True, type=click.Path())
-def main(road_edges, mapillary_paths, output_table, output_countries, output_figure):
+def main(road_edges, mapillary_manifest, output_table, output_countries, output_figure):
     columns = ["osm_way_id", "from_iso3", "tag_highway", "tag_surface", "length_m", "paved",
                "surface_source", "planet_surface_2024"]
     dataset = ds.dataset(road_edges, format="parquet", partitioning="hive")
     frame = dataset.to_table(columns=columns + ["layer"]).to_pandas()
     frame["osm"] = osm_class(frame.tag_surface)
     frame["planet"] = frame.planet_surface_2024.where(frame.planet_surface_2024.isin(CLASSES), "none")
-    mapillary = read_mapillary(mapillary_paths)
+    mapillary = read_mapillary(mapillary_manifest)
     frame["mapillary"] = frame.osm_way_id.map(mapillary).fillna("none")
     frame = frame.rename(columns={"from_iso3": "iso3"})
     print(f"{len(frame):,} edges; {len(mapillary):,} Mapillary ways", flush=True)

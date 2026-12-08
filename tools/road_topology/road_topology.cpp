@@ -26,6 +26,7 @@
 #include <parallel/algorithm>
 #include <stdexcept>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include <osmium/handler.hpp>
@@ -184,6 +185,15 @@ struct Attributes {
     const char* asset_type;
 };
 
+// OSM surface values counted as paved: HeiGIT's paved grouping (as in
+// scripts/preprocess/road_surface_comparison.py). Every other tagged value is unpaved.
+const std::unordered_set<std::string> PAVED_SURFACES = {
+    "paved", "asphalt", "chipseal", "concrete", "concrete:lanes", "concrete:plates",
+    "paving_stones", "paving_stones:lanes", "grass_paver", "sett", "unhewn_cobblestone",
+    "cobblestone", "bricks", "metal", "metal_grid", "wood", "stepping_stones", "rubber",
+    "tiles",
+};
+
 Attributes attributes(const osmium::TagList& tags) {
     Attributes out;
     out.highway = tags["highway"];
@@ -196,7 +206,7 @@ Attributes attributes(const osmium::TagList& tags) {
     const bool major = out.highway == "motorway" || out.highway == "trunk" || out.highway == "primary";
     const bool has_surface = out.surface && *out.surface;
     const std::string surface = out.surface ? out.surface : "";
-    out.paved = surface == "asphalt" || surface == "concrete" || surface == "paved" || (!has_surface && major);
+    out.paved = (has_surface && PAVED_SURFACES.count(surface)) || (!has_surface && major);
     const int32_t default_lanes = major ? 2 : 1;
     auto parsed = python_int(out.lanes_tag ? out.lanes_tag : "");
     if (!parsed) {

@@ -377,9 +377,6 @@ rule download_world_bank_global_airports:
         """
 
 
-# HeiGIT publish one GeoPackage per country on HDX, served from ohsome.
-HEIGIT_URL = "https://downloads.ohsome.org/hdx/mapillary_road_surface"
-
 # The 54 African states
 AFRICA_ISO3 = [
     "AGO", "BDI", "BEN", "BFA", "BWA", "CAF", "CIV", "CMR", "COD", "COG",
@@ -391,29 +388,29 @@ AFRICA_ISO3 = [
 ]
 
 
-rule download_heigit_road_surface:
-    """HeiGIT road surface (Mapillary dataset, Randhawa et al. 2025)
+# HeiGIT road surface from Mapillary street-level imagery (Randhawa et al. 2025)
+# - {INCOMING}/randhawa_2025_road_surface/heigit_{iso3}_roadsurface_lines.gpkg, manifest.json
+MAPILLARY_SURFACE_MANIFEST = f"{INCOMING}/randhawa_2025_road_surface/manifest.json"
+
+
+rule download_mapillary_road_surface:
+    """HeiGIT road surface (Mapillary), one GeoPackage per country from HDX.
 
     https://doi.org/10.1016/j.isprsjprs.2025.02.020
     """
+    input:
+        script="scripts/download/heigit_road_surface.py",
     output:
-        gpkg=f"{INCOMING}/randhawa_2025_road_surface/heigit_{{iso3}}_roadsurface_lines.gpkg",
+        manifest=MAPILLARY_SURFACE_MANIFEST,
     params:
-        url=lambda wildcards: f"{HEIGIT_URL}/heigit_{wildcards.iso3.lower()}_roadsurface_lines.gpkg",
+        iso3=",".join(AFRICA_ISO3),
+        folder=f"{INCOMING}/randhawa_2025_road_surface",
     shell:
         """
-        mkdir -p "$(dirname "{output.gpkg}")"
-        curl -fsSL "{params.url}" -o "{output.gpkg}"
+        python {input.script:q} --title "Road Surface Data" --iso3 {params.iso3} \
+            --file-name "heigit_{{iso3}}_roadsurface_lines.gpkg" \
+            --output-dir {params.folder:q} --manifest {output.manifest:q}
         """
-
-
-rule download_heigit_road_surface_all:
-    """Fetch every African country's HeiGIT road surface GeoPackage."""
-    input:
-        expand(
-            f"{INCOMING}/randhawa_2025_road_surface/heigit_{{iso3}}_roadsurface_lines.gpkg",
-            iso3=[iso3.lower() for iso3 in AFRICA_ISO3],
-        ),
 
 
 # HeiGIT Planet Road Surface (PlanetScope-derived surface, width, passability)
@@ -432,7 +429,7 @@ rule download_planet_road_surface:
     Licence: non-commercial use only (PlanetScope derivative).
     """
     input:
-        script="scripts/download/planet_road_surface.py",
+        script="scripts/download/heigit_road_surface.py",
     output:
         manifest=PLANET_SURFACE_MANIFEST,
     params:
@@ -440,8 +437,8 @@ rule download_planet_road_surface:
         folder=f"{INCOMING}/heigit_planet_road_surface",
     shell:
         """
-        python {input.script:q} --iso3 {params.iso3} --output-dir {params.folder:q} \
-            --manifest {output.manifest:q}
+        python {input.script:q} --title "Planet Road Surface, Width, and Passability Data" \
+            --iso3 {params.iso3} --output-dir {params.folder:q} --manifest {output.manifest:q}
         """
 
 

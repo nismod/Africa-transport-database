@@ -49,10 +49,13 @@ python tools/compare_road_topology.py --old-edges PY_EDGES --old-nodes PY_NODES 
 It exits non-zero if any edge ID, end node, tag, length (beyond 1 cm),
 geometry or node differs.
 
-Two derived attributes now differ from the retired Python build on purpose:
+Three derived attributes now differ from the retired Python build on purpose:
 `surface=unpaved` gives material `gravel` (it was `unpaved`, which has no cost
 rate), and a `lanes` tag over 8 falls back to the class default (Python took
-the previous row's value). Expect `material` and `lanes` differences only.
+the previous row's value). `paved` follows HeiGIT's paved grouping of surface
+values (paving_stones, sett, cobblestone, chipseal, ... are paved; Python
+counted only asphalt, concrete and paved). Expect `material`, `lanes` and
+`paved` differences only.
 
 The Snakemake rule `road_topology` runs both steps; it uses the binary at
 `tools/road_topology/build/road_topology`, or `road_topology_bin` in

@@ -187,8 +187,9 @@ SCOPE_AND_METHODS = [
      "minor to core gives the full routable network with no further joins. Filter "
      "with from_iso3/to_iso3 (edges) or iso3 (nodes)."),
     ("Roads: surface", "paved, material and asset_type come from the OSM surface tag: "
-     "asphalt/concrete/paved are paved; 'unpaved' is material gravel; other values "
-     "are kept as the material. Without a tag, HeiGIT Planet Road Surface 2024 "
+     "HeiGIT's paved grouping (asphalt, concrete, paving_stones, sett, cobblestone, "
+     "chipseal, ...) is paved, other values unpaved; 'unpaved' is material gravel; "
+     "other values are kept as the material. Without a tag, HeiGIT Planet Road Surface 2024 "
      "(PlanetScope imagery, motorway to secondary roads) sets paved (asphalt) or "
      "unpaved (gravel) where it classifies the way; otherwise motorway, trunk and "
      "primary are paved (surface_source). "
