@@ -96,8 +96,12 @@ These scripts are particularly important to creating the database:
 4. `facility_access` adds the access roads of airports and ports.
 5. `road_corridors` routes the corridor waypoints of all six corridor
    workbooks on the full topology and adds the routes.
-6. `road_core` adds components and costs; `road_layers` writes the core and
-   minor layers.
+6. `road_terrain` splits every topology edge at the cells of the Copernicus
+   GLO-30 DEM (nismod-snail) and computes length-weighted slope (mean, 95th
+   percentile, max), elevation range, end elevations and gradient.
+7. `road_core` joins the HeiGIT Planet Road Surface classes (by OSM way), fills
+   missing OSM surface tags from Planet 2024, adds terrain, components and
+   costs; `road_layers` writes the core and minor layers with the same columns.
 
 Steps 3-5 each build one continent-wide graph (`aftdb.roadgraph`) and read
 back only the rows they use.
@@ -236,6 +240,12 @@ release.
   authored access points in `manual_edits/port_access_points.json`;
   mismatches are listed in `results/port-anchor-review.csv` with how to fix
   them. Airports and ports keep one rail link (nearest within 3 km).
+- **Surface and terrain.** Roads without an OSM `surface` tag take Planet
+  2024's paved/unpaved class where HeiGIT classify the way (motorway to
+  secondary), before the class default; `surface_source` says which applied.
+  `road_surface_comparison` compares OSM, Planet and Mapillary surfaces by
+  country (`results/road-surface-comparison*.csv`). Every road edge has GLO-30
+  terrain metrics (`terrain_*`).
 - **Authored edits.** `manual_edits/authored_edits.json` holds guarded rail
   deletions, clips, statuses and connectors, record patches and corridor
   row exclusions. Remaining rail gaps are in `results/rail-connectivity-gaps.csv`.
@@ -375,6 +385,15 @@ hashes, the execution environment, and staged/recovered input provenance in
 The corridor report records waypoint pairs that cross disconnected road
 components; they are listed in `results/road-corridor-connectivity.json`, and
 unrouted legs in `results/road-corridor-routing.csv`.
+
+For visual review, `snakemake --cores 8 review_maps` draws:
+
+- `figures/facility_access/<mode>/<id>.png`: a satellite close-up of every
+  airport, sea port, IWW facility and rail station, with its OSM areas, anchor
+  node, access links and access paths (tiles cached in
+  `incoming/map_tiles`);
+- `figures/corridor_review/`: the supplementary corridor routes before (plain
+  length) and after (class penalty), from `results/road-corridor-review.gpkg`.
 
 Each rule runs one script, and passes every file that script reads or writes as
 a command line argument. The scripts take those paths with

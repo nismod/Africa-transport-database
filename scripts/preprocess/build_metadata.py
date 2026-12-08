@@ -72,6 +72,24 @@ ADDED_EDGES = [
      "airports/ports whose OSM-area access path added this edge to the network"),
     ("Roads", "layer", "core/minor",
      "partition of the road datasets africa_roads_edges/ and africa_roads_nodes/"),
+    ("Roads", "surface_source", "OSM surface tag/Planet 2024/class default",
+     "what set paved, material and asset_type"),
+    ("Roads", "planet_surface_2024", "paved/unpaved/unknown",
+     "HeiGIT Planet Road Surface 2024 class of the OSM way (motorway-secondary only)"),
+    ("Roads", "planet_surface_2020", "paved/unpaved/unknown",
+     "HeiGIT Planet Road Surface 2020 class of the OSM way"),
+    ("Roads", "planet_width_class", "1/2/3", "HeiGIT Planet road width class (3 widest)"),
+    ("Roads", "terrain_elevation_start_m", "number (m)", "GLO-30 elevation at the from end"),
+    ("Roads", "terrain_elevation_end_m", "number (m)", "GLO-30 elevation at the to end"),
+    ("Roads", "terrain_elevation_range_m", "number (m)",
+     "highest minus lowest GLO-30 cell elevation under the edge"),
+    ("Roads", "terrain_gradient_pct", "number (%)",
+     "100 x (end - start elevation) / length_m; noisy on edges under ~100 m"),
+    ("Roads", "terrain_slope_mean_deg", "number (degrees)",
+     "length-weighted mean GLO-30 terrain slope under the edge"),
+    ("Roads", "terrain_slope_p95_deg", "number (degrees)",
+     "length-weighted 95th percentile of terrain slope under the edge"),
+    ("Roads", "terrain_slope_max_deg", "number (degrees)", "maximum terrain slope under the edge"),
     *[
         ("Roads", f"{kind}_{stat}_usd", "number (USD, 2025 prices)", text)
         for kind, text in (
@@ -169,10 +187,18 @@ SCOPE_AND_METHODS = [
      "minor to core gives the full routable network with no further joins. Filter "
      "with from_iso3/to_iso3 (edges) or iso3 (nodes)."),
     ("Roads: surface", "paved, material and asset_type come from the OSM surface tag: "
-     "asphalt/concrete/paved are paved; no tag means paved for motorway, trunk and "
-     "primary; 'unpaved' is material gravel; other values are kept as the material. "
+     "asphalt/concrete/paved are paved; 'unpaved' is material gravel; other values "
+     "are kept as the material. Without a tag, HeiGIT Planet Road Surface 2024 "
+     "(PlanetScope imagery, motorway to secondary roads) sets paved (asphalt) or "
+     "unpaved (gravel) where it classifies the way; otherwise motorway, trunk and "
+     "primary are paved (surface_source). "
      "lanes: the lanes tag, else 2 (motorway/trunk/primary) or 1; over 8 is treated "
      "as a tagging error and set to the default."),
+    ("Roads: terrain", "Copernicus GLO-30 DEM (1 arcsecond surface model). Each edge "
+     "is split at DEM cells (nismod-snail); each piece takes its cell's slope (Horn, "
+     "per 1-degree tile) and elevation, weighted by length. Elevations at the ends "
+     "are their cells' values. Copernicus DEM (c) DLR e.V. 2010-2014 and (c) Airbus "
+     "Defence and Space GmbH 2014-2018, provided under COPERNICUS by the EU and ESA."),
     ("Railways", "Pinned trg-rail base network plus project lines; Isaka-Kigali-"
      "Gitega, East Africa SGR, Togo, Kinshasa-Ilebo and Tanzania SGR geometries are "
      "recovered from the v3 legacy network; authored deletions, status edits and "

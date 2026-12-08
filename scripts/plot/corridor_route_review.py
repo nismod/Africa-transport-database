@@ -60,7 +60,7 @@ def main(review, output_dir, tile_cache):
         ax.set_xlim(bounds[0] - pad, bounds[2] + pad)
         ax.set_ylim(bounds[1] - pad, bounds[3] + pad)
         try:
-            ctx.add_basemap(ax, crs=f"EPSG:{WEB}", source=ctx.providers.CartoDB.Positron,
+            ctx.add_basemap(ax, crs=f"EPSG:{WEB}", source=ctx.providers.Esri.WorldGrayCanvas,
                             attribution_size=6)
         except Exception as error:
             print(f"{corridor}: no basemap tiles ({error})")
