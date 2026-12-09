@@ -95,12 +95,22 @@ ADDED_EDGES = [
      "(whole edge if shorter); null under 50 m"),
     ("Roads", "terrain_grade_max_pct", "number (%)",
      "maximum absolute along-road grade over 150 m windows; null under 50 m"),
-    ("Roads", "terrain_roadside_slope_mean_deg", "number (degrees)",
-     "mean terrain slope of the cells within 2 cells (about 50-60 m) beside the road, "
-     "excluding the cells it crosses"),
-    ("Roads", "terrain_roadside_slope_p95_deg", "number (degrees)",
-     "95th percentile of roadside terrain slope"),
-    ("Roads", "terrain_roadside_slope_max_deg", "number (degrees)", "maximum roadside terrain slope"),
+    ("Roads", "terrain_roadside_rise_mean_deg", "number (degrees)",
+     "length-weighted mean slope of the ground on the road's higher side, at right angles "
+     "to the road from the road to 50 m out; positive where it rises away from the road "
+     "(hillside or cutting above), negative where both sides fall away (ridge, embankment)"),
+    ("Roads", "terrain_roadside_rise_p95_deg", "number (degrees)",
+     "length-weighted 95th percentile of the higher side's slope at right angles to the road"),
+    ("Roads", "terrain_roadside_rise_max_deg", "number (degrees)",
+     "maximum of the higher side's slope at right angles to the road"),
+    ("Roads", "terrain_roadside_fall_mean_deg", "number (degrees)",
+     "length-weighted mean drop of the ground on the road's lower side, at right angles "
+     "to the road from the road to 50 m out; positive where it falls away from the road "
+     "(slope below the road), negative where both sides rise (cutting, valley bottom)"),
+    ("Roads", "terrain_roadside_fall_p95_deg", "number (degrees)",
+     "length-weighted 95th percentile of the lower side's drop at right angles to the road"),
+    ("Roads", "terrain_roadside_fall_max_deg", "number (degrees)",
+     "maximum of the lower side's drop at right angles to the road"),
     *[
         ("Roads", f"{kind}_{stat}_usd", "number (USD, 2025 prices)", text)
         for kind, text in (

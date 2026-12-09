@@ -18,7 +18,6 @@ from aftdb.terrain import (
     CELL,
     TILE,
     along_road_grade,
-    roadside_cells,
     cells,
     group_range,
     horn_slope,
@@ -127,13 +126,6 @@ class TerrainTests(unittest.TestCase):
         self.assertLessEqual(maximum[1], 30.0)
         self.assertTrue(np.isnan(p95[2]) and np.isnan(maximum[3]))
 
-    def test_roadside_cells_ring_the_line(self):
-        edge, column, row = roadside_cells([0, 0, 1], [10, 11, 50], [20, 20, 20])
-        self.assertEqual(int((edge == 0).sum()), 6 * 5 - 2)
-        self.assertEqual(int((edge == 1).sum()), 24)
-        crossed = {(10, 20), (11, 20)}
-        self.assertFalse(crossed & set(zip(column[edge == 0].tolist(), row[edge == 0].tolist())))
-
     def test_batch_metrics_on_a_tilted_plane(self):
         # Elevation rises 1 m per cell eastwards; slope 2 degrees everywhere.
         class Plane:
@@ -149,7 +141,21 @@ class TerrainTests(unittest.TestCase):
         self.assertAlmostEqual(float(out["terrain_grade_max_pct"][0]), 100 * per_cell, delta=0.3)
         self.assertAlmostEqual(float(out["terrain_grade_p95_pct"][0]), 100 * per_cell, delta=0.3)
         self.assertAlmostEqual(float(out["terrain_gradient_pct"][0]), 100 * per_cell, delta=0.3)
-        self.assertAlmostEqual(float(out["terrain_roadside_slope_mean_deg"][0]), 2.0)
+        # Running east, the ground is level at right angles to the road.
+        self.assertAlmostEqual(float(out["terrain_roadside_rise_max_deg"][0]), 0.0, places=3)
+        self.assertAlmostEqual(float(out["terrain_roadside_fall_max_deg"][0]), 0.0, places=3)
+
+        # Running north, the ground rises to the east (right) and falls to
+        # the west (left) at the plane's slope, whichever way the edge runs.
+        plane = np.degrees(np.arctan(per_cell))
+        for line in (LineString([(0.0002, 0.0001), (0.0002, 0.0101)]),
+                     LineString([(0.0002, 0.0101), (0.0002, 0.0001)])):
+            length = np.array([script.segment_lengths(np.array([line]))[0]])
+            out = script.batch_metrics(np.array([line]), length, Plane())
+            for name in ("rise", "fall"):
+                for stat in ("mean", "p95", "max"):
+                    self.assertAlmostEqual(
+                        float(out[f"terrain_roadside_{name}_{stat}_deg"][0]), plane, delta=0.01)
 
     def test_tiles_follow_glo30_naming(self):
         column, row = cells([29.0, 29.9998, -0.5], [-1.0, -1.9998, 0.5])

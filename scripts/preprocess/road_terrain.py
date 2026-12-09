@@ -29,7 +29,7 @@ from aftdb.terrain import (
     along_road_grade,
     cells,
     group_range,
-    roadside_cells,
+    side_slopes,
     weighted_stats,
 )
 
@@ -79,12 +79,16 @@ def batch_metrics(geometries, lengths, tiles):
         )
         out["terrain_grade_p95_pct"][:] = p95
         out["terrain_grade_max_pct"][:] = maximum
-        side_edge, side_column, side_row = roadside_cells(edge, column, row)
-        side_slope = tiles.sample(side_column, side_row)[1].astype(np.float64)
-        mean, p95, maximum = weighted_stats(side_edge, np.ones(len(side_slope)), side_slope, count)
-        out["terrain_roadside_slope_mean_deg"][:] = mean
-        out["terrain_roadside_slope_p95_deg"][:] = p95
-        out["terrain_roadside_slope_max_deg"][:] = maximum
+        ends = [shapely.get_point(pieces[inside], i) for i in (0, -1)]
+        left, right = side_slopes(
+            tiles, *[(shapely.get_x(p), shapely.get_y(p)) for p in ends],
+            (shapely.get_x(middle[inside]), shapely.get_y(middle[inside])),
+        )
+        for name, value in (("rise", np.maximum(left, right)), ("fall", -np.minimum(left, right))):
+            mean, p95, maximum = weighted_stats(edge, weight, value, count)
+            out[f"terrain_roadside_{name}_mean_deg"][:] = mean
+            out[f"terrain_roadside_{name}_p95_deg"][:] = p95
+            out[f"terrain_roadside_{name}_max_deg"][:] = maximum
     with np.errstate(invalid="ignore", divide="ignore"):
         gradient = 100 * (out["terrain_elevation_end_m"] - out["terrain_elevation_start_m"]) / lengths
     out["terrain_gradient_pct"][:] = np.where(lengths > 0, gradient, np.nan)

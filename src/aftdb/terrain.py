@@ -19,10 +19,17 @@ containing its midpoint, and is weighted by its length. Per edge:
   edge when it is shorter); the columns are the 95th percentile and maximum
   of those grades. Edges under 50 m, or with an end outside the DEM, have
   none;
-- ``terrain_roadside_slope_mean_deg``, ``terrain_roadside_slope_p95_deg``,
-  ``terrain_roadside_slope_max_deg``: terrain slope beside the road. The
-  cells within two cells (about 50-60 m) of any cell the edge crosses, less
-  the crossed cells themselves, each counted once per edge.
+- ``terrain_roadside_rise_{mean,p95,max}_deg`` and
+  ``terrain_roadside_fall_{mean,p95,max}_deg``: terrain slope perpendicular
+  to the road, either side. At each piece's midpoint, the slope from the road
+  to the point 50 m out at right angles to the piece (elevations bilinear
+  between cell centres), on the left and on the right: positive where the
+  ground rises away from the road, negative where it falls away. "Rise" is
+  the higher side's slope (a cutting or hillside above the road; negative
+  on a ridge or embankment), "fall" the lower side's drop as a positive
+  angle (a slope below the road; negative in a cutting or valley bottom).
+  Length-weighted mean, 95th percentile and max. Sides are taken per piece,
+  so the columns do not depend on the edge's direction.
 
 GLO-30 is a surface model (buildings and trees included) on a 1 arcsecond
 grid. Slope is a derivative computed once per 1° tile (``glo30_slope.py``)
@@ -52,13 +59,14 @@ COLUMNS = [
     "terrain_elevation_start_m", "terrain_elevation_end_m", "terrain_elevation_range_m",
     "terrain_gradient_pct", "terrain_slope_mean_deg", "terrain_slope_p95_deg",
     "terrain_slope_max_deg", "terrain_grade_p95_pct", "terrain_grade_max_pct",
-    "terrain_roadside_slope_mean_deg", "terrain_roadside_slope_p95_deg",
-    "terrain_roadside_slope_max_deg",
+    "terrain_roadside_rise_mean_deg", "terrain_roadside_rise_p95_deg",
+    "terrain_roadside_rise_max_deg", "terrain_roadside_fall_mean_deg",
+    "terrain_roadside_fall_p95_deg", "terrain_roadside_fall_max_deg",
 ]
 GRADE_WINDOW_M = 150.0
 GRADE_STEP_M = 50.0
 GRADE_MIN_LENGTH_M = 50.0
-ROADSIDE_RADIUS = 2  # cells either side
+ROADSIDE_DISTANCE_M = 50.0  # out from the road, at right angles
 
 
 def cells(x, y):
@@ -283,20 +291,44 @@ def along_road_grade(edge, piece_length, piece_elevation, start_elevation, end_e
     return p95, maximum
 
 
-def roadside_cells(edge, column, row, radius=ROADSIDE_RADIUS):
-    """The cells beside each edge: within ``radius`` cells of a cell the
-    edge crosses, but not crossed by it; once per edge.
+def bilinear_elevation(tiles, x, y):
+    """Elevation at lon/lat points, bilinear between the four nearest cell
+    centres; NaN where any of them has none."""
+    fx = (np.asarray(x, dtype=np.float64) + 180) / CELL
+    fy = (90 - np.asarray(y, dtype=np.float64)) / CELL
+    missing = ~(np.isfinite(fx) & np.isfinite(fy))
+    fx, fy = np.where(missing, 0.0, fx), np.where(missing, 0.0, fy)
+    c0, r0 = np.floor(fx).astype(np.int64), np.floor(fy).astype(np.int64)
+    tx, ty = fx - c0, fy - r0
+    column = np.concatenate([c0, c0 + 1, c0, c0 + 1]) % WIDTH
+    row = np.clip(np.concatenate([r0, r0, r0 + 1, r0 + 1]), 0, HEIGHT - 1)
+    z = tiles.sample(column, row)[0].astype(np.float64).reshape(4, -1)
+    value = (z[0] * (1 - tx) * (1 - ty) + z[1] * tx * (1 - ty)
+             + z[2] * (1 - tx) * ty + z[3] * tx * ty)
+    value[missing] = np.nan
+    return value
 
-    Returns (edge, column, row) arrays.
+
+def side_slopes(tiles, start, end, middle, distance=ROADSIDE_DISTANCE_M):
+    """Signed terrain slope (degrees) at right angles to each piece, on its
+    left and right: from the piece's midpoint to the point ``distance`` m
+    out, positive where the ground rises away from the road.
+
+    ``start``, ``end`` and ``middle`` are (x, y) lon/lat arrays per piece.
+    Pieces with no length get NaN.
     """
-    key_edge = np.int64(WIDTH) * HEIGHT
-    edge, column, row = (np.asarray(a, dtype=np.int64) for a in (edge, column, row))
-    line = np.unique(edge * key_edge + column * HEIGHT + row)
-    offsets = np.arange(-radius, radius + 1)
-    dc, dr = (a.ravel() for a in np.meshgrid(offsets, offsets))
-    keys = np.unique(
-        (edge[:, None] * key_edge + (column[:, None] + dc) * HEIGHT + (row[:, None] + dr)).ravel()
-    )
-    keys = keys[~np.isin(keys, line, assume_unique=True)]
-    rest = keys % key_edge
-    return keys // key_edge, rest // HEIGHT, rest % HEIGHT
+    lat_m, lon_m = metres_per_degree(middle[1])
+    east = (end[0] - start[0]) * lon_m
+    north = (end[1] - start[1]) * lat_m
+    norm = np.hypot(east, north)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        left_east, left_north = -north / norm, east / norm
+    z = bilinear_elevation(tiles, np.concatenate([middle[0],
+                                                  middle[0] + distance * left_east / lon_m,
+                                                  middle[0] - distance * left_east / lon_m]),
+                           np.concatenate([middle[1],
+                                           middle[1] + distance * left_north / lat_m,
+                                           middle[1] - distance * left_north / lat_m]))
+    centre, left, right = z.reshape(3, -1)
+    return (np.degrees(np.arctan((left - centre) / distance)),
+            np.degrees(np.arctan((right - centre) / distance)))
