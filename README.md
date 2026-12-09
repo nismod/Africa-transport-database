@@ -100,7 +100,9 @@ These scripts are particularly important to creating the database:
    tiles in a box around Africa; Horn, with borders from neighbouring tiles);
    `road_terrain` splits every topology edge at the DEM cells (nismod-snail)
    and computes length-weighted slope (mean, 95th
-   percentile, max), elevation range, end elevations and gradient.
+   percentile, max), elevation range, end elevations, end-to-end gradient,
+   along-road grade over 150 m windows (p95, max) and roadside slope (cells
+   within two cells of the road, excluding those it crosses).
 7. `road_core` joins the HeiGIT Planet Road Surface classes (by OSM way), fills
    missing OSM surface tags from Planet 2024, adds terrain, components and
    costs; `road_layers` writes the core and minor layers with the same columns.

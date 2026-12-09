@@ -17,6 +17,8 @@ from aftdb.surface import add_surface
 from aftdb.terrain import (
     CELL,
     TILE,
+    along_road_grade,
+    roadside_cells,
     cells,
     group_range,
     horn_slope,
@@ -107,6 +109,47 @@ class TerrainTests(unittest.TestCase):
             script = load_script("glo30_slope")
             self.assertEqual(script.tile_position(tile_name(180 + 1, 89)), (181, 89))
             self.assertEqual(script.neighbours(tile_name(180, 89), available), [tile_name(181, 89)])
+
+    def test_along_road_grade(self):
+        # Edge 0: 300 m rising 10 m per 100 m. Edge 1: 300 m flat with a 30 m
+        # bump on its middle piece. Edge 2: under 50 m. Edge 3: no start.
+        edge = np.array([0, 0, 0, 1, 1, 1, 2, 3, 3])
+        length = np.array([100.0, 100, 100, 100, 100, 100, 40, 100, 100])
+        elevation = np.array([5.0, 15, 25, 0, 30, 0, 1, 1, 1])
+        start = np.array([0.0, 0, 0, np.nan])
+        end = np.array([30.0, 0, 1, 1])
+        p95, maximum = along_road_grade(edge, length, elevation, start, end, 4)
+        np.testing.assert_allclose(p95[0], 10.0)
+        np.testing.assert_allclose(maximum[0], 10.0)
+        # The bump rises 30 m over 100 m (midpoint 50 m to 150 m): a 150 m
+        # window starting at 0 sees 0 -> 15 m (interpolated): 10%.
+        self.assertGreater(maximum[1], 10.0)
+        self.assertLessEqual(maximum[1], 30.0)
+        self.assertTrue(np.isnan(p95[2]) and np.isnan(maximum[3]))
+
+    def test_roadside_cells_ring_the_line(self):
+        edge, column, row = roadside_cells([0, 0, 1], [10, 11, 50], [20, 20, 20])
+        self.assertEqual(int((edge == 0).sum()), 6 * 5 - 2)
+        self.assertEqual(int((edge == 1).sum()), 24)
+        crossed = {(10, 20), (11, 20)}
+        self.assertFalse(crossed & set(zip(column[edge == 0].tolist(), row[edge == 0].tolist())))
+
+    def test_batch_metrics_on_a_tilted_plane(self):
+        # Elevation rises 1 m per cell eastwards; slope 2 degrees everywhere.
+        class Plane:
+            def sample(self, column, row):
+                column = np.asarray(column, dtype=np.float64)
+                return (column - 648_000).astype(np.float32), np.full(len(column), 2.0, np.float32)
+
+        script = load_script("road_terrain")
+        line = LineString([(0.0002, 0.0001), (0.0102, 0.0001)])  # about 1.1 km east
+        length = np.array([script.segment_lengths(np.array([line]))[0]])
+        out = script.batch_metrics(np.array([line]), length, Plane())
+        per_cell = 1 / (CELL * 111_320)  # m rise per m east
+        self.assertAlmostEqual(float(out["terrain_grade_max_pct"][0]), 100 * per_cell, delta=0.3)
+        self.assertAlmostEqual(float(out["terrain_grade_p95_pct"][0]), 100 * per_cell, delta=0.3)
+        self.assertAlmostEqual(float(out["terrain_gradient_pct"][0]), 100 * per_cell, delta=0.3)
+        self.assertAlmostEqual(float(out["terrain_roadside_slope_mean_deg"][0]), 2.0)
 
     def test_tiles_follow_glo30_naming(self):
         column, row = cells([29.0, 29.9998, -0.5], [-1.0, -1.9998, 0.5])

@@ -11,7 +11,18 @@ containing its midpoint, and is weighted by its length. Per edge:
 - ``terrain_elevation_start_m``, ``terrain_elevation_end_m``: the elevation
   of the cells at the edge's from and to ends;
 - ``terrain_gradient_pct``: 100 × (end − start elevation) / length, the
-  average along-road gradient from ``from_id`` to ``to_id``.
+  average along-road gradient from ``from_id`` to ``to_id``;
+- ``terrain_grade_p95_pct``, ``terrain_grade_max_pct``: the along-road
+  grade at a finer scale. The edge's elevation profile (its end cells and
+  each piece's cell at the piece's midpoint, linearly interpolated) gives
+  the absolute grade over 150 m windows every 50 m along the edge (the whole
+  edge when it is shorter); the columns are the 95th percentile and maximum
+  of those grades. Edges under 50 m, or with an end outside the DEM, have
+  none;
+- ``terrain_roadside_slope_mean_deg``, ``terrain_roadside_slope_p95_deg``,
+  ``terrain_roadside_slope_max_deg``: terrain slope beside the road. The
+  cells within two cells (about 50-60 m) of any cell the edge crosses, less
+  the crossed cells themselves, each counted once per edge.
 
 GLO-30 is a surface model (buildings and trees included) on a 1 arcsecond
 grid. Slope is a derivative computed once per 1° tile (``glo30_slope.py``)
@@ -40,8 +51,14 @@ SLOPE_NODATA = 65535
 COLUMNS = [
     "terrain_elevation_start_m", "terrain_elevation_end_m", "terrain_elevation_range_m",
     "terrain_gradient_pct", "terrain_slope_mean_deg", "terrain_slope_p95_deg",
-    "terrain_slope_max_deg",
+    "terrain_slope_max_deg", "terrain_grade_p95_pct", "terrain_grade_max_pct",
+    "terrain_roadside_slope_mean_deg", "terrain_roadside_slope_p95_deg",
+    "terrain_roadside_slope_max_deg",
 ]
+GRADE_WINDOW_M = 150.0
+GRADE_STEP_M = 50.0
+GRADE_MIN_LENGTH_M = 50.0
+ROADSIDE_RADIUS = 2  # cells either side
 
 
 def cells(x, y):
@@ -220,3 +237,66 @@ def group_range(group, value, count):
     result = high - low
     result[~np.isfinite(result)] = np.nan
     return result
+
+
+def along_road_grade(edge, piece_length, piece_elevation, start_elevation, end_elevation, count):
+    """Per edge, the 95th percentile and maximum absolute grade (%) over
+    GRADE_WINDOW_M windows every GRADE_STEP_M along the edge.
+
+    ``edge`` (sorted) gives each piece's edge (0..count-1), in order along
+    the edge; ``piece_length`` its length (m) and ``piece_elevation`` the
+    elevation at its midpoint. The profile runs from the start elevation at
+    0 through the piece midpoints to the end elevation at the edge's length;
+    missing piece elevations are skipped. Edges under GRADE_MIN_LENGTH_M or
+    without both end elevations get NaN.
+    """
+    p95 = np.full(count, np.nan)
+    maximum = np.full(count, np.nan)
+    total = np.bincount(edge, weights=piece_length, minlength=count)
+    ok = np.isfinite(start_elevation) & np.isfinite(end_elevation) & (total >= GRADE_MIN_LENGTH_M)
+    if not ok.any():
+        return p95, maximum
+    # Each edge on its own stretch of one axis, with a gap between edges, so
+    # one np.interp serves all of them.
+    origin = np.concatenate([[0.0], np.cumsum(total + 10 * GRADE_WINDOW_M)[:-1]])
+    before_edge = np.cumsum(total) - total
+    within = np.cumsum(piece_length) - piece_length - before_edge[edge]
+    keep = ok[edge] & np.isfinite(piece_elevation)
+    ends = np.flatnonzero(ok)
+    x = np.concatenate([origin[ends], origin[edge[keep]] + within[keep] + piece_length[keep] / 2,
+                        origin[ends] + total[ends]])
+    z = np.concatenate([start_elevation[ends], piece_elevation[keep], end_elevation[ends]])
+    order = np.argsort(x, kind="stable")
+    x, z = x[order], z[order]
+
+    window = np.minimum(GRADE_WINDOW_M, total[ends])
+    steps = np.floor((total[ends] - window) / GRADE_STEP_M).astype(np.int64) + 1
+    sizes = steps + 1  # plus a last window ending at the edge's end
+    group = np.repeat(ends, sizes)
+    k = np.arange(sizes.sum()) - np.repeat(np.cumsum(sizes) - sizes, sizes)
+    last = k == np.repeat(steps, sizes)
+    w = np.repeat(window, sizes)
+    start = np.where(last, total[group] - w, k * GRADE_STEP_M)
+    base = origin[group] + start
+    grade = 100 * np.abs(np.interp(base + w, x, z) - np.interp(base, x, z)) / w
+    _, p95, maximum = weighted_stats(group, np.ones(len(grade)), grade, count)
+    return p95, maximum
+
+
+def roadside_cells(edge, column, row, radius=ROADSIDE_RADIUS):
+    """The cells beside each edge: within ``radius`` cells of a cell the
+    edge crosses, but not crossed by it; once per edge.
+
+    Returns (edge, column, row) arrays.
+    """
+    key_edge = np.int64(WIDTH) * HEIGHT
+    edge, column, row = (np.asarray(a, dtype=np.int64) for a in (edge, column, row))
+    line = np.unique(edge * key_edge + column * HEIGHT + row)
+    offsets = np.arange(-radius, radius + 1)
+    dc, dr = (a.ravel() for a in np.meshgrid(offsets, offsets))
+    keys = np.unique(
+        (edge[:, None] * key_edge + (column[:, None] + dc) * HEIGHT + (row[:, None] + dr)).ravel()
+    )
+    keys = keys[~np.isin(keys, line, assume_unique=True)]
+    rest = keys % key_edge
+    return keys // key_edge, rest // HEIGHT, rest % HEIGHT

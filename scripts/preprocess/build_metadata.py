@@ -90,6 +90,17 @@ ADDED_EDGES = [
     ("Roads", "terrain_slope_p95_deg", "number (degrees)",
      "length-weighted 95th percentile of terrain slope under the edge"),
     ("Roads", "terrain_slope_max_deg", "number (degrees)", "maximum terrain slope under the edge"),
+    ("Roads", "terrain_grade_p95_pct", "number (%)",
+     "95th percentile of absolute along-road grade over 150 m windows every 50 m "
+     "(whole edge if shorter); null under 50 m"),
+    ("Roads", "terrain_grade_max_pct", "number (%)",
+     "maximum absolute along-road grade over 150 m windows; null under 50 m"),
+    ("Roads", "terrain_roadside_slope_mean_deg", "number (degrees)",
+     "mean terrain slope of the cells within 2 cells (about 50-60 m) beside the road, "
+     "excluding the cells it crosses"),
+    ("Roads", "terrain_roadside_slope_p95_deg", "number (degrees)",
+     "95th percentile of roadside terrain slope"),
+    ("Roads", "terrain_roadside_slope_max_deg", "number (degrees)", "maximum roadside terrain slope"),
     *[
         ("Roads", f"{kind}_{stat}_usd", "number (USD, 2025 prices)", text)
         for kind, text in (
