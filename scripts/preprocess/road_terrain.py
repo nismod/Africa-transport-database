@@ -84,11 +84,12 @@ def batch_metrics(geometries, lengths, tiles):
             tiles, *[(shapely.get_x(p), shapely.get_y(p)) for p in ends],
             (shapely.get_x(middle[inside]), shapely.get_y(middle[inside])),
         )
-        for name, value in (("rise", np.maximum(left, right)), ("fall", -np.minimum(left, right))):
-            mean, p95, maximum = weighted_stats(edge, weight, value, count)
+        for name, value in (("left", left), ("right", right)):
+            mean, p95, _ = weighted_stats(edge, weight, value, count)
+            _, p05, _ = weighted_stats(edge, weight, -value, count)
             out[f"terrain_roadside_{name}_mean_deg"][:] = mean
+            out[f"terrain_roadside_{name}_p05_deg"][:] = -p05
             out[f"terrain_roadside_{name}_p95_deg"][:] = p95
-            out[f"terrain_roadside_{name}_max_deg"][:] = maximum
     with np.errstate(invalid="ignore", divide="ignore"):
         gradient = 100 * (out["terrain_elevation_end_m"] - out["terrain_elevation_start_m"]) / lengths
     out["terrain_gradient_pct"][:] = np.where(lengths > 0, gradient, np.nan)

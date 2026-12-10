@@ -142,20 +142,20 @@ class TerrainTests(unittest.TestCase):
         self.assertAlmostEqual(float(out["terrain_grade_p95_pct"][0]), 100 * per_cell, delta=0.3)
         self.assertAlmostEqual(float(out["terrain_gradient_pct"][0]), 100 * per_cell, delta=0.3)
         # Running east, the ground is level at right angles to the road.
-        self.assertAlmostEqual(float(out["terrain_roadside_rise_max_deg"][0]), 0.0, places=3)
-        self.assertAlmostEqual(float(out["terrain_roadside_fall_max_deg"][0]), 0.0, places=3)
+        for side in ("left", "right"):
+            self.assertAlmostEqual(float(out[f"terrain_roadside_{side}_p95_deg"][0]), 0.0, places=3)
 
-        # Running north, the ground rises to the east (right) and falls to
-        # the west (left) at the plane's slope, whichever way the edge runs.
+        # Running north, the ground falls to the left (west) and rises to the
+        # right (east) at the plane's slope; running south, the other way.
         plane = np.degrees(np.arctan(per_cell))
-        for line in (LineString([(0.0002, 0.0001), (0.0002, 0.0101)]),
-                     LineString([(0.0002, 0.0101), (0.0002, 0.0001)])):
+        for line, left in ((LineString([(0.0002, 0.0001), (0.0002, 0.0101)]), -plane),
+                           (LineString([(0.0002, 0.0101), (0.0002, 0.0001)]), plane)):
             length = np.array([script.segment_lengths(np.array([line]))[0]])
             out = script.batch_metrics(np.array([line]), length, Plane())
-            for name in ("rise", "fall"):
-                for stat in ("mean", "p95", "max"):
+            for side, value in (("left", left), ("right", -left)):
+                for stat in ("mean", "p05", "p95"):
                     self.assertAlmostEqual(
-                        float(out[f"terrain_roadside_{name}_{stat}_deg"][0]), plane, delta=0.01)
+                        float(out[f"terrain_roadside_{side}_{stat}_deg"][0]), value, delta=0.01)
 
     def test_tiles_follow_glo30_naming(self):
         column, row = cells([29.0, 29.9998, -0.5], [-1.0, -1.9998, 0.5])

@@ -19,17 +19,15 @@ containing its midpoint, and is weighted by its length. Per edge:
   edge when it is shorter); the columns are the 95th percentile and maximum
   of those grades. Edges under 50 m, or with an end outside the DEM, have
   none;
-- ``terrain_roadside_rise_{mean,p95,max}_deg`` and
-  ``terrain_roadside_fall_{mean,p95,max}_deg``: terrain slope perpendicular
-  to the road, either side. At each piece's midpoint, the slope from the road
-  to the point 50 m out at right angles to the piece (elevations bilinear
-  between cell centres), on the left and on the right: positive where the
-  ground rises away from the road, negative where it falls away. "Rise" is
-  the higher side's slope (a cutting or hillside above the road; negative
-  on a ridge or embankment), "fall" the lower side's drop as a positive
-  angle (a slope below the road; negative in a cutting or valley bottom).
-  Length-weighted mean, 95th percentile and max. Sides are taken per piece,
-  so the columns do not depend on the edge's direction.
+- ``terrain_roadside_left_{mean,p05,p95}_deg`` and
+  ``terrain_roadside_right_{mean,p05,p95}_deg``: terrain slope at right
+  angles to the road on its left and right, facing from ``from_id`` to
+  ``to_id``. At each piece's midpoint, the slope from the road to the point
+  50 m out at right angles to the piece (elevations bilinear between cell
+  centres): positive where the ground rises away from the road (hillside or
+  cutting above it), negative where it falls away (slope or embankment
+  below it). Length-weighted mean, 5th percentile (the steepest falls) and
+  95th percentile (the steepest rises).
 
 GLO-30 is a surface model (buildings and trees included) on a 1 arcsecond
 grid. Slope is a derivative computed once per 1° tile (``glo30_slope.py``)
@@ -59,9 +57,9 @@ COLUMNS = [
     "terrain_elevation_start_m", "terrain_elevation_end_m", "terrain_elevation_range_m",
     "terrain_gradient_pct", "terrain_slope_mean_deg", "terrain_slope_p95_deg",
     "terrain_slope_max_deg", "terrain_grade_p95_pct", "terrain_grade_max_pct",
-    "terrain_roadside_rise_mean_deg", "terrain_roadside_rise_p95_deg",
-    "terrain_roadside_rise_max_deg", "terrain_roadside_fall_mean_deg",
-    "terrain_roadside_fall_p95_deg", "terrain_roadside_fall_max_deg",
+    "terrain_roadside_left_mean_deg", "terrain_roadside_left_p05_deg",
+    "terrain_roadside_left_p95_deg", "terrain_roadside_right_mean_deg",
+    "terrain_roadside_right_p05_deg", "terrain_roadside_right_p95_deg",
 ]
 GRADE_WINDOW_M = 150.0
 GRADE_STEP_M = 50.0

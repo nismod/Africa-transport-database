@@ -102,8 +102,8 @@ These scripts are particularly important to creating the database:
    and computes length-weighted slope (mean, 95th
    percentile, max), elevation range, end elevations, end-to-end gradient,
    along-road grade over 150 m windows (p95, max) and roadside slope at right
-   angles to the road, from the road to 50 m out on either side (the higher
-   side's rise and the lower side's fall).
+   angles to the road, from the road to 50 m out, on its left and right facing
+   from `from_id` to `to_id` (mean, 5th and 95th percentiles).
 7. `road_core` joins the HeiGIT Planet Road Surface classes (by OSM way), fills
    missing OSM surface tags from Planet 2024, adds terrain, components and
    costs; `road_layers` writes the core and minor layers with the same columns.
