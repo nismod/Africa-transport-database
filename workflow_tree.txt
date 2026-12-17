@@ -1,0 +1,274 @@
+Files named by the rules in Snakefile. Paths set by config.template.json.
+Regenerate with: python tools/workflow_tree.py
+
+incoming
+├── africa_corridor_developments
+│   └── AfricanDevelopmentCorridorDatabase2022.gpkg
+├── africa_rail_network
+│   └── network_data
+│       ├── africa_rail_network.geojson
+│       ├── africa_rail_nodes.geojson
+│       └── africa_railways.gpkg
+├── airports
+│   ├── africa_airports_ourairport.gpkg
+│   └── airports.csv
+├── natural_earth
+│   ├── ne_10m_admin_0_countries.cpg
+│   ├── ne_10m_admin_0_countries.dbf
+│   ├── ne_10m_admin_0_countries.prj
+│   ├── ne_10m_admin_0_countries.shp
+│   ├── ne_10m_admin_0_countries.shx
+│   ├── ne_10m_lakes.cpg
+│   ├── ne_10m_lakes.dbf
+│   ├── ne_10m_lakes.prj
+│   ├── ne_10m_lakes.shp
+│   ├── ne_10m_lakes.shx
+│   ├── ne_110m_admin_0_countries.cpg
+│   ├── ne_110m_admin_0_countries.dbf
+│   ├── ne_110m_admin_0_countries.prj
+│   ├── ne_110m_admin_0_countries.shp
+│   └── ne_110m_admin_0_countries.shx
+├── opsis_aftdb_preparation
+│   ├── admin_boundaries
+│   │   ├── ccg_country_codes.csv
+│   │   └── un_pop_df.gpkg
+│   ├── corridors
+│   │   ├── Lobito_corridor.xlsx
+│   │   ├── MDG_corridor.xlsx
+│   │   ├── NS_corridor.xlsx
+│   │   ├── road_corridors.xlsx
+│   │   ├── TA_corridor.xlsx
+│   │   └── TSH_corridor.xlsx
+│   ├── costs
+│   │   ├── Rail_Costs.xlsx
+│   │   └── Roads_Costs.xlsx
+│   ├── IWW_ports
+│   │   └── africa_IWW_ports.xlsx
+│   ├── manual_edits
+│   │   └── legacy_edits.json
+│   ├── ports
+│   │   └── edges_maritime_corrected.gpkg
+│   ├── portwatch
+│   │   ├── port_calls_average_2019-2024.csv
+│   │   ├── port_capacity_called_average_2019-2024.csv
+│   │   └── port_turn_around_time_average_2019-2024.csv
+│   └── rail_projects
+│       ├── 17D.1.gpkg
+│       ├── eastafrica_lines.gpkg
+│       ├── guinea_rail.shp
+│       ├── isaka_kigali_gitega_lines.gpkg
+│       ├── kinsasha_rail.gpkg
+│       ├── tanzania_sgr_lines.gpkg
+│       ├── Team.gpkg
+│       └── togo_lines.gpkg
+├── osm
+│   ├── africa-20260928.osm.pbf
+│   ├── africa-roads-20260928.osm.pbf
+│   ├── africa-transport-areas-20260928.osm.pbf
+│   ├── africa-waterways-20260928.osm.pbf
+│   ├── africa.geojson
+│   └── planet-20260928.osm.pbf
+├── portwatch
+│   └── Ports.shp
+├── randhawa_2025_road_surface
+│   └── heigit_{iso3}_roadsurface_lines.gpkg
+├── usgs_2021_africa
+│   ├── a. Africa_GIS Shapefiles
+│   │   ├── AFR_Infra_Transport_Ports.shp
+│   │   ├── AFR_Mineral_Facilities.shp
+│   │   └── AFR_Political_ADM0_Boundaries.shp
+│   └── Africa_GIS Supporting Data.zip
+├── verschuur_2022_global_ports
+│   ├── Network
+│   │   └── nodes_maritime.gpkg
+│   └── Port_statistics
+│       ├── port_locations_value.csv
+│       └── port_locations_weight.csv
+└── world_bank_2023_airports
+    ├── airport_flows.shp
+    └── airport_volume_airport_locations.csv
+
+data
+├── admin_boundaries
+│   └── gadm36_levels_gpkg
+│       ├── gadm36_levels.gpkg
+│       └── gadm36_levels_continents.gpkg
+├── airports
+│   ├── airport_edges_anchored.geoparquet
+│   ├── airport_edges_cleaned.geoparquet
+│   ├── airport_edges_iata.geoparquet
+│   ├── airport_edges_routes.geoparquet
+│   ├── airport_nodes_anchored.geoparquet
+│   ├── airport_nodes_cleaned.geoparquet
+│   ├── airport_nodes_iata.geoparquet
+│   └── airport_nodes_routes.geoparquet
+├── boundaries
+│   └── africa_adm0.gpkg
+├── infrastructure
+│   ├── africa_airport_network_withsources.gpkg
+│   ├── africa_airport_ourairport.gpkg
+│   ├── africa_corridors_costs.csv
+│   ├── africa_facility_access_links.gpkg
+│   ├── africa_iww_network_withsources.gpkg
+│   ├── africa_maritime_network_withsources.gpkg
+│   ├── africa_multimodal_withsources.gpkg
+│   ├── africa_rails_costs.csv
+│   ├── africa_railways_network_withsources.gpkg
+│   ├── africa_roads_network_withsources.gpkg
+│   ├── africa_{mode,railways|iww}_network.gpkg
+│   ├── africa_{mode}_network_uncurated.gpkg
+│   ├── merged_validation_datasets.csv
+│   ├── merged_validation_datasets.parquet
+│   ├── merged_validation_datasets_counts.csv
+│   └── validation_file_merge.geoparquet
+├── iww
+│   ├── africa_network_edges.geoparquet
+│   ├── africa_network_nodes.geoparquet
+│   ├── africa_river_edges.geoparquet
+│   └── africa_river_nodes.geoparquet
+├── maritime
+│   ├── maritime_africa_edges_matched.geoparquet
+│   ├── maritime_africa_edges_portwatch.geoparquet
+│   ├── maritime_africa_nodes_matched.geoparquet
+│   ├── maritime_africa_nodes_portwatch.geoparquet
+│   ├── maritime_global_edges_matched.geoparquet
+│   ├── maritime_global_edges_portwatch.geoparquet
+│   ├── maritime_global_nodes_matched.geoparquet
+│   ├── maritime_global_nodes_portwatch.geoparquet
+│   └── suez_canal_network.gpkg
+├── metadata
+│   └── METADATA.xlsx
+├── multimodal
+│   └── multimodal_edges_links.geoparquet
+├── osm
+│   ├── africa_transport_areas.geoparquet
+│   └── africa_waterways.geoparquet
+├── rail_projects
+│   ├── conakry-kankan_railway.gpkg
+│   ├── east_africa_railway.gpkg
+│   ├── ghana_burkina_faso.gpkg
+│   ├── isaka_kigali_gitega_railway.gpkg
+│   ├── kinshasa_ilebo_railway.gpkg
+│   ├── simandou_railway_project.gpkg
+│   ├── standard_gauge_railway.gpkg
+│   ├── tanzania_standard_gauge_railway.gpkg
+│   └── togo_rail.gpkg
+├── road_topology
+│   ├── edges.parquet
+│   ├── nodes.parquet
+│   ├── raw_edges.parquet
+│   └── raw_nodes.parquet
+├── roads
+│   ├── africa_roads_edges
+│   ├── africa_roads_nodes
+│   ├── road_edges_access.geoparquet
+│   ├── road_edges_core.geoparquet
+│   ├── road_edges_corridors.geoparquet
+│   ├── road_edges_selected.geoparquet
+│   ├── road_nodes_access.geoparquet
+│   ├── road_nodes_core.geoparquet
+│   ├── road_nodes_corridors.geoparquet
+│   └── road_nodes_selected.geoparquet
+└── zenodo
+    └── next
+        ├── {dataset,(?:africa_roads_edges|africa_roads_nodes)}
+        └── {filename,(?:africa_roads_network\.gpkg|africa_railways_network\.gpkg|africa_maritime_network\.gpkg|africa_iww_network\.gpkg|africa_airport_network\.gpkg|africa_multimodal\.gpkg|africa_airport_ourairport\.gpkg|africa_corridors_costs\.csv|africa_rails_costs\.csv|METADATA\.xlsx)}
+
+results
+├── facility-anchors.csv
+├── iww-waterways.json
+├── merged_validation_datasets.csv
+├── merged_validation_datasets.parquet
+├── merged_validation_datasets_corrected.csv
+├── merged_validation_datasets_differences.csv
+├── osm-roads-info.json
+├── port-anchor-review.csv
+├── rail-connectivity-gaps-watch.csv
+├── rail-connectivity-gaps.csv
+├── rail-connectivity-joins.csv
+├── road-corridor-connectivity.json
+├── road-corridor-legs.csv
+├── road-corridor-routing.csv
+├── road-layers.json
+└── {mode,railways|iww}-manual-edits.json
+
+figures
+├── airports.png
+├── heigit_comparison.png
+├── heigit_difference.png
+├── IWW_and_ports.png
+├── multi_modal_proximity.png
+├── ports_with_edges_last.png
+├── rail_hist_cap_withgrid.png
+├── rail_test_facility.png
+├── rail_test_gauge.png
+├── roads_corridors_LAST.png
+├── roads_corridors_legend_LAST.png
+├── roads_hist_cap2_grid.png
+├── roads_test.png
+└── roads_typology2_LAST.png
+
+manual_edits
+├── authored_edits.json
+└── port_access_points.json
+
+scripts
+├── plot
+│   ├── africa_hist_rails.py
+│   ├── africa_hist_roads.py
+│   ├── africa_maps_airports.py
+│   ├── africa_maps_ports.py
+│   ├── africa_maps_ports_bubble.py
+│   ├── africa_maps_rails.py
+│   ├── africa_maps_rails_facilities.py
+│   ├── africa_maps_roads.py
+│   ├── africa_maps_roads_corridors.py
+│   ├── heigit_bar_charts.py
+│   └── multi_proximity_plot.py
+├── preprocess
+│   ├── africa_boundaries.py
+│   ├── africa_extent.py
+│   ├── africa_inland_waterways.py
+│   ├── airport_network.py
+│   ├── airports_data_cleaning.py
+│   ├── apply_manual_edits.py
+│   ├── build_metadata.py
+│   ├── corridors_costs.py
+│   ├── extract_suez.py
+│   ├── facility_access.py
+│   ├── heigit_check.py
+│   ├── iww_ports.py
+│   ├── iww_rivers.py
+│   ├── merge_heigit_data.py
+│   ├── multi_modal_edges_creation.py
+│   ├── osm_transport_areas.py
+│   ├── osm_waterways.py
+│   ├── ourairports_data_layer.py
+│   ├── ports_data_cleaning.py
+│   ├── ports_new_merge.py
+│   ├── rail_data_cleaning.py
+│   ├── rails_costs.py
+│   ├── road_core.py
+│   ├── road_corridors.py
+│   ├── road_layers.py
+│   ├── road_selection.py
+│   ├── road_topology_countries.py
+│   ├── roads_validation_comparison.py
+│   └── source_column.py
+└── stats
+    └── graphs_transport.py
+
+src
+└── aftdb
+    ├── access.py
+    ├── corridors.py
+    ├── costs.py
+    ├── iww.py
+    ├── rail.py
+    ├── roadgraph.py
+    ├── roads.py
+    └── utils.py
+
+tools
+└── check_road_corridors.py
+

@@ -1,135 +1,22 @@
-import os
-from math import asin, cos, radians, sin, sqrt
 
+import click
 import geopandas as gpd
 import igraph as ig
-import numpy as np
 import pandas as pd
-from haversine import haversine
 from shapely.geometry import LineString
 from tqdm import tqdm
 
-from aftdb.preprocess.utils_new import load_config, network_od_path_estimations
+from aftdb import ids
+from aftdb.boundaries import in_scope_parts
+from aftdb.geo import geodesic_lengths, sjoin_nearest_geodesic
+from aftdb.ids import prefixed, underscore_ids
+from aftdb.io import read_layer, write_layer
+from aftdb.utils import network_od_path_estimations
 
 tqdm.pandas()
 
 
-def add_lines2(x, nodes_df, from_col, to_col):
-    from_id = x[from_col]
-    to_id = x[to_col]
-
-    from_point = nodes_df[nodes_df["id"] == from_id]
-    to_point = nodes_df[nodes_df["id"] == to_id]
-
-    if from_point.empty:
-        print(f"Missing from_id: {from_id}")
-    if to_point.empty:
-        print(f"Missing to_id: {to_id}")
-
-    if not from_point.empty and not to_point.empty:
-        return LineString([from_point.geometry.values[0], to_point.geometry.values[0]])
-    else:
-        return None
-
-
-def haversine_distance(point1, point2):
-    """
-    Calculate the great circle distance between two points
-    on the earth (specified in decimal degrees)
-    """
-    lon1, lat1 = point1.bounds[0], point1.bounds[1]
-    lon2, lat2 = point2.bounds[0], point2.bounds[1]
-
-    # convert decimal degrees to radians
-    lon1, lat1, lon2, lat2 = map(radians, [lon1, lat1, lon2, lat2])
-
-    # haversine formula
-    dlon = lon2 - lon1
-    dlat = lat2 - lat1
-    a = sin(dlat / 2) ** 2 + cos(lat1) * cos(lat2) * sin(dlon / 2) ** 2
-    c = 2 * asin(sqrt(a))
-    r = 6371  # Radius of earth in kilometers
-    # print('Distance from beginning to end of route in km: ',round((c * r), 2),'\n')
-    return c * r
-
-
-def modify_distance(x):
-    if x["length"] < 355 and x["distance"] < 40075:
-        return x["distance"]
-    else:
-        start = x.geometry.coords[0]
-        end = x.geometry.coords[-1]
-        return haversine(
-            (round(start[1], 2), round(start[0], 2)),
-            (round(end[1], 2), round(end[0], 2)),
-        )
-
-
-def ckdnearest(gdA, gdB):
-    import numpy as np
-    from scipy.spatial import cKDTree
-
-    a_coords = np.array(list(zip(gdA.geometry.x, gdA.geometry.y)))
-    b_coords = np.array(list(zip(gdB.geometry.x, gdB.geometry.y)))
-    btree = cKDTree(b_coords)
-    dist, idx = btree.query(a_coords, k=1)
-    gdB_nearest = gdB.iloc[idx].reset_index(drop=True)
-    gdf = pd.concat(
-        [
-            gdA.reset_index(drop=True),
-            gdB_nearest.add_suffix("_nearest"),
-            pd.Series(dist, name="dist"),
-        ],
-        axis=1,
-    )
-    return gdf
-
-
-def match_ports(df1, df2, df1_id_column, df2_id_column, cutoff_distance):
-    matches = ckdnearest(df1, df2)
-
-    # Rename back to expected column names
-    matches = matches.rename(
-        columns={
-            f"{df1_id_column}": df1_id_column,
-            f"{df2_id_column}_nearest": df2_id_column,
-        }
-    )
-
-    matches = matches.sort_values(by="dist", ascending=True)
-    matches["matches"] = np.where(matches["dist"] <= cutoff_distance, "Y", "N")
-    selection = matches[matches["dist"] <= cutoff_distance]
-    selection = selection.drop_duplicates(subset=df1_id_column, keep="first")
-    matched_ids = list(selection[df1_id_column])
-
-    return selection[[df1_id_column, df2_id_column]], df1[
-        ~df1[df1_id_column].isin(matched_ids)
-    ]
-
-
-def add_iso_code(df, df_id_column, incoming_data_path):
-    # Insert countries' ISO CODE
-    africa_boundaries = gpd.read_file(
-        os.path.join(
-            incoming_data_path,
-            "Africa_GIS Supporting Data",
-            "a. Africa_GIS Shapefiles",
-            "AFR_Political_ADM0_Boundaries.shp",
-            "AFR_Political_ADM0_Boundaries.shp",
-        )
-    )
-    africa_boundaries.rename(columns={"DsgAttr03": "iso3"}, inplace=True)
-    # Spatial join
-    m = gpd.sjoin(
-        df, africa_boundaries[["geometry", "iso3"]], how="left", predicate="within"
-    ).reset_index()
-    m = m[~m["iso3"].isna()]
-    un = df[~df[df_id_column].isin(m[df_id_column].values.tolist())]
-    un = gpd.sjoin_nearest(
-        un, africa_boundaries[["geometry", "iso3"]], how="left"
-    ).reset_index()
-    m = pd.concat([m, un], axis=0, ignore_index=True)
-    return m
+OIL_TERMINAL = "oil terminal"
 
 
 def get_continent(x):
@@ -147,19 +34,28 @@ def get_continent(x):
         return x
 
 
-def main(config):
-
-    incoming_data_path = config["paths"]["incoming_data"]
-    processed_data_path = config["paths"]["data"]
-
-    epsg_meters = 3395  # To convert geometries to measure distances in meters
+@click.command()
+@click.option("--global-network", required=True, help="GeoPackage or {layer} GeoParquet template")
+@click.option("--ports-2025", required=True, type=click.Path(exists=True))
+@click.option("--port-calls", required=True, type=click.Path(exists=True))
+@click.option("--port-capacity", required=True, type=click.Path(exists=True))
+@click.option("--port-turnaround", required=True, type=click.Path(exists=True))
+@click.option("--scope", "scope_path", required=True, type=click.Path(exists=True))
+@click.option("--output-global-network", required=True, help="GeoPackage or {layer} GeoParquet template")
+@click.option("--output-africa-network", required=True, help="GeoPackage or {layer} GeoParquet template")
+def main(
+    global_network,
+    ports_2025,
+    port_calls,
+    port_capacity,
+    port_turnaround,
+    scope_path,
+    output_global_network,
+    output_africa_network,
+):
+    """Merge the 2025 IMF PortWatch port statistics into the maritime network"""
     # 1. Read the previously created dataset
-    df = gpd.read_file(
-        os.path.join(
-            processed_data_path, "infrastructure", "global_maritime_network.gpkg"
-        ),
-        layer="nodes",
-    )
+    df = read_layer(global_network, "nodes")
     df["country"] = df.progress_apply(
         lambda x: str(x["name"]).split("_")[1] if "_" in str(x["name"]) else x["name"],
         axis=1,
@@ -169,44 +65,11 @@ def main(config):
         axis=1,
     )
     df["continent"] = df["Continent_Code"].progress_apply(lambda x: get_continent(x))
-    df_edges = gpd.read_file(
-        os.path.join(
-            processed_data_path, "infrastructure", "global_maritime_network.gpkg"
-        ),
-        layer="edges",
-    )
-    df_new = gpd.read_file(
-        os.path.join(
-            incoming_data_path,
-            "Global port supply-chains",
-            "Ports Updated 2025",
-            "Ports.shp",
-        )
-    )
-    maritime_values_calls = pd.read_csv(
-        os.path.join(
-            incoming_data_path,
-            "Global port supply-chains",
-            "Ports Updated 2025",
-            "port_calls_average_2019-2024.csv",
-        )
-    )
-    maritime_values_cap = pd.read_csv(
-        os.path.join(
-            incoming_data_path,
-            "Global port supply-chains",
-            "Ports Updated 2025",
-            "port_capacity_called_average_2019-2024.csv",
-        )
-    )
-    maritime_values_turn = pd.read_csv(
-        os.path.join(
-            incoming_data_path,
-            "Global port supply-chains",
-            "Ports Updated 2025",
-            "port_turn_around_time_average_2019-2024.csv",
-        )
-    )
+    df_edges = read_layer(global_network, "edges")
+    df_new = gpd.read_file(ports_2025)
+    maritime_values_calls = pd.read_csv(port_calls)
+    maritime_values_cap = pd.read_csv(port_capacity)
+    maritime_values_turn = pd.read_csv(port_turnaround)
 
     merged_gdf = df_new.merge(
         maritime_values_calls, on="portid", how="left", suffixes=("", "_csv")
@@ -221,18 +84,32 @@ def main(config):
     # Standardize merged_gdf
     merged_gdf = merged_gdf.rename(columns={"port_name": "name", "ISO3": "iso3"})
     merged_gdf["infra"] = "port"
+    # PortWatch floating storage and offloading units (``fso*``) are offshore
+    # oil-loading buoys, not freight ports. Keep them as maritime-only nodes:
+    # they are not merged with nearby ports, do not get land transfers
+    # (multi_modal_edges_creation links infra == "port" only) and are not part
+    # of the port-to-port route selection.
+    oil_terminals = merged_gdf["portid"].astype(str).str.startswith("fso")
+    merged_gdf.loc[oil_terminals, "infra"] = OIL_TERMINAL
     merged_gdf.drop(columns=["country_csv", "ISO3_csv"], inplace=True, errors="ignore")
 
-    # Ensure both GeoDataFrames are in the same CRS
-    merged_gdf = merged_gdf.to_crs(epsg=epsg_meters)
-    df = df.to_crs(epsg=epsg_meters)
+    # Both in lon/lat; nearest matches and thresholds are geodesic.
+    merged_gdf = merged_gdf.to_crs(epsg=4326)
+    df = df.to_crs(epsg=4326)
     port_df = df[df["infra"] == "port"]
 
     # Perform spatial join: 'left' to keep all rows from df
-    left_join = gpd.sjoin_nearest(merged_gdf, port_df, how="left", max_distance=3000)
+    terminal_rows = merged_gdf["infra"] == OIL_TERMINAL
+    left_join = pd.concat(
+        [
+            sjoin_nearest_geodesic(merged_gdf[~terminal_rows], port_df, 3000),
+            # Same columns, but never matched to a port.
+            sjoin_nearest_geodesic(merged_gdf[terminal_rows], port_df, max_m=-1),
+        ]
+    )
 
     # Perform spatial join: 'right' to keep all rows from merged_gdf
-    right_join = gpd.sjoin_nearest(port_df, merged_gdf, how="left", max_distance=3000)
+    right_join = sjoin_nearest_geodesic(port_df, merged_gdf[~terminal_rows], 3000)
 
     # Now union the two (include only unmatched rows from the right join)
     # Filter rows in right_join where df index is missing => unmatched
@@ -251,7 +128,7 @@ def main(config):
     )
 
     # Convert to GeoDataFrame again with correct CRS
-    nodes_merged = gpd.GeoDataFrame(nodes_merged, geometry="geometry", crs=epsg_meters)
+    nodes_merged = gpd.GeoDataFrame(nodes_merged, geometry="geometry", crs=4326)
     nodes_merged["infra_left"] = nodes_merged["infra_left"].fillna(
         nodes_merged["infra_right"]
     )
@@ -286,40 +163,37 @@ def main(config):
         inplace=True,
     )
 
-    nodes_merged = gpd.GeoDataFrame(nodes_merged, geometry="geometry", crs=epsg_meters)
+    nodes_merged = gpd.GeoDataFrame(nodes_merged, geometry="geometry", crs=4326)
     nodes_merged["vessel_cou"] = nodes_merged["vessel_cou"].fillna(0)
     nodes_merged = nodes_merged.sort_values(by="vessel_cou", ascending=False)
     nodes_merged = nodes_merged.drop_duplicates(subset=["id"], keep="first")
-    # print (nodes_merged)
 
     """Remove the edges which contain nodes not found in the node list
     """
-    # nodes = nodes_merged["id"].values.tolist()
-    nodes = nodes_merged[
-        (nodes_merged["infra"] == "port") & (nodes_merged["continent"] == "Africa")
-    ]["id"].values.tolist()
+    connected = nodes_merged["infra"].isin(["port", OIL_TERMINAL])
+    # PortWatch-only ports (Melilla, Porto Santo) carry their own continent.
+    nodes_merged.loc[
+        in_scope_parts(gpd.GeoSeries(nodes_merged.geometry.values, crs=nodes_merged.crs), scope_path),
+        "continent",
+    ] = "Africa"
+    nodes = nodes_merged[connected & (nodes_merged["continent"] == "Africa")][
+        "id"
+    ].values.tolist()
     print(len(nodes))
-    # new_nodes = [n for n in nodes if n not in from_to_nodes]
     new_nodes = nodes
     print(df_edges)
     df_edges = df_edges[
         ~(df_edges["from_id"].isin(nodes) | df_edges["to_id"].isin(nodes))
     ]
     print(df_edges)
-    # df_edges = df_edges[~(df_edges["from_id"].isin(nodes) | df_edges["to_id"].isin(nodes))]
 
-    # df_origins = nodes_merged[
-    #                         nodes_merged["infra"] == "port"
-    #                         ][nodes_merged["id"].isin(new_nodes)][["id","infra","geometry"]]
-    df_origins = nodes_merged[nodes_merged["infra"] == "port"][
-        nodes_merged["id"].isin(new_nodes)
-    ][["id", "infra", "geometry"]]
+    df_origins = nodes_merged[connected & nodes_merged["id"].isin(new_nodes)][
+        ["id", "infra", "geometry"]
+    ]
     print(df_origins)
     df_origins.rename(columns={"id": "from_id"}, inplace=True)
-    left_join = gpd.sjoin_nearest(
-        df_origins,
-        nodes_merged[nodes_merged["infra"] != "port"][["id", "infra", "geometry"]],
-        how="left",
+    left_join = sjoin_nearest_geodesic(
+        df_origins, nodes_merged[~connected][["id", "infra", "geometry"]]
     )
     left_join.drop("index_right", axis=1, inplace=True)
     left_join.rename(
@@ -333,7 +207,7 @@ def main(config):
 
     left_join = pd.merge(
         left_join,
-        nodes_merged[nodes_merged["infra"] != "port"][["id", "geometry"]],
+        nodes_merged[~connected][["id", "geometry"]],
         on="id",
         how="left",
     )
@@ -344,10 +218,7 @@ def main(config):
     )
     left_join.drop(["from_geometry", "to_geometry"], axis=1, inplace=True)
 
-    left_join = gpd.GeoDataFrame(
-        left_join, geometry="geometry", crs=f"EPSG:{epsg_meters}"
-    )
-    left_join = left_join.to_crs(epsg=4326)
+    left_join = gpd.GeoDataFrame(left_join, geometry="geometry", crs=4326)
     print(left_join)
 
     right_join = left_join.copy()
@@ -356,70 +227,27 @@ def main(config):
     df_edges = pd.concat([df_edges, left_join, right_join], axis=0, ignore_index=True)
     df_edges.drop("id", axis=1, inplace=True)
 
-    df_edges["from_id"] = df_edges["from_id"].str.replace("maritime", "maritime_")
-    df_edges["from_id"] = df_edges["from_id"].str.replace("port", "port_")
-
-    df_edges["to_id"] = df_edges["to_id"].str.replace("maritime", "maritime_")
-    df_edges["to_id"] = df_edges["to_id"].str.replace("port", "port_")
+    for column in ("from_id", "to_id"):
+        df_edges[column] = underscore_ids(df_edges[column])
 
     port_edges = gpd.GeoDataFrame(df_edges, geometry="geometry", crs="EPSG:4326")
 
     port_edges["id"] = port_edges.index.values.tolist()
-    port_edges["id"] = port_edges.progress_apply(
-        lambda x: f"maritimeroute_{x.id}", axis=1
-    )
+    port_edges["id"] = prefixed(ids.MARITIME_ROUTE, port_edges.id)
     port_edges["length_degree"] = port_edges.geometry.length
-    port_edges = port_edges.to_crs("+proj=cea")
-    port_edges["distance"] = 0.001 * port_edges.geometry.length
-    port_edges = port_edges.to_crs(epsg=4326)
-    port_edges["distance_km"] = port_edges.progress_apply(
-        lambda x: modify_distance(x), axis=1
-    )
-    # id_to_iso3 = nodes_merged.set_index("id")["iso3"]
-    # port_edges["from_iso3"] = port_edges["from_id"].map(id_to_iso3)
-    # port_edges["to_iso3"] = port_edges["to_id"].map(id_to_iso3)
-    port_edges.to_file(
-        os.path.join(
-            processed_data_path,
-            "infrastructure",
-            "global_maritime_network_PROVA_NEW1.gpkg",
-        ),
-        layer="edges",
-        driver="GPKG",
-    )
+    # Geodesic route length; segments crossing the antimeridian are measured
+    # the short way round, so no special case is needed.
+    port_edges["distance"] = 0.001 * geodesic_lengths(port_edges.geometry)
+    port_edges["distance_km"] = port_edges["distance"]
+    write_layer(port_edges, output_global_network, "edges")
 
-    nodes_merged["id"] = nodes_merged["id"].str.replace("maritime", "maritime_")
-    nodes_merged["id"] = nodes_merged["id"].str.replace("port", "port_")
-    nodes_merged.to_file(
-        os.path.join(
-            processed_data_path,
-            "infrastructure",
-            "global_maritime_network_PROVA_NEW1.gpkg",
-        ),
-        layer="nodes",
-        driver="GPKG",
-    )
+    nodes_merged["id"] = underscore_ids(nodes_merged["id"])
+    write_layer(nodes_merged, output_global_network, "nodes")
 
     # Get the ports for AFRICA
 
-    port_edges = gpd.read_file(
-        os.path.join(
-            processed_data_path,
-            "infrastructure",
-            "global_maritime_network_PROVA_NEW1.gpkg",
-        ),
-        layer="edges",
-    )
-    port_nodes = gpd.read_file(
-        os.path.join(
-            processed_data_path,
-            "infrastructure",
-            "global_maritime_network_PROVA_NEW1.gpkg",
-        ),
-        layer="nodes",
-    )
-    # global_edges = port_edges[["from_id","to_id","id","from_infra","to_infra","geometry"]].to_crs(epsg_meters)
-    # global_edges["distance"] = global_edges.geometry.length
+    port_edges = read_layer(output_global_network, "edges")
+    port_nodes = read_layer(output_global_network, "nodes")
     global_edges = port_edges[["from_id", "to_id", "id", "distance"]]
     africa_ports = port_nodes[port_nodes["continent"] == "Africa"]
     G = ig.Graph.TupleList(
@@ -436,10 +264,14 @@ def main(config):
         all_edges += e
 
     all_edges = list({item for sublist in all_edges for item in sublist})
-    # all_edges += port_edges[port_edges.index > 9390]["id"].values.tolist()
     all_edges = list(set(all_edges))
-    # africa_edges = port_edges[port_edges["id"].isin(all_edges)]
-    africa_edges = port_edges[port_edges["id"].isin(all_edges)][["from_id", "to_id"]]
+    terminals = africa_ports[africa_ports["infra"] == OIL_TERMINAL]["id"]
+    terminal_links = port_edges["from_id"].isin(terminals) | port_edges[
+        "to_id"
+    ].isin(terminals)
+    africa_edges = port_edges[port_edges["id"].isin(all_edges) | terminal_links][
+        ["from_id", "to_id"]
+    ]
     dup_df = africa_edges.copy()
     dup_df[["from_id", "to_id"]] = dup_df[["to_id", "from_id"]]
     africa_edges = pd.concat([africa_edges, dup_df], axis=0, ignore_index=True)
@@ -459,9 +291,6 @@ def main(config):
         )
     )
     africa_nodes = port_nodes[port_nodes["id"].isin(all_nodes)]
-    # id_to_iso3 = africa_nodes.set_index("id")["iso3"]
-    # africa_edges["from_iso3"] = africa_edges["from_id"].map(id_to_iso3)
-    # africa_edges["to_iso3"] = africa_edges["to_id"].map(id_to_iso3)
 
     africa_edges = africa_edges[
         ["id", "from_id", "to_id", "from_infra", "to_infra", "distance", "geometry"]
@@ -531,27 +360,12 @@ def main(config):
         }
     )
 
-    africa_nodes.to_file(
-        os.path.join(
-            processed_data_path,
-            "infrastructure",
-            "africa_maritime_network_PROVA_NEW1.gpkg",
-        ),
-        layer="nodes",
-        driver="GPKG",
-    )
-    africa_edges.to_file(
-        os.path.join(
-            processed_data_path,
-            "infrastructure",
-            "africa_maritime_network_PROVA_NEW1.gpkg",
-        ),
-        layer="edges",
-        driver="GPKG",
-    )
+    # Publish nodes in EPSG:4326 like every other layer (they were World Mercator).
+    africa_nodes = africa_nodes.to_crs(epsg=4326)
+    write_layer(africa_nodes, output_africa_network, "nodes")
+    write_layer(africa_edges, output_africa_network, "edges")
     print("Africa maritime network created successfully.")
 
 
 if __name__ == "__main__":
-    CONFIG = load_config()
-    main(CONFIG)
+    main()

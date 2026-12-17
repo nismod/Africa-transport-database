@@ -1,0 +1,222 @@
+{
+ "schema_version": 1,
+ "description": "Authored edits that are not recoverable from the v3 field-edit recipe (incoming/.../manual_edits/legacy_edits.json). Each entry carries a guard: the build fails if the guard no longer matches the input, so a source change is reviewed rather than silently re-edited.",
+ "rail_base_edge_deletions": [
+  {
+   "line": "Dar es Salaam - Morogoro SGR",
+   "ids": [
+    666602222896,
+    666602223108,
+    666602223116,
+    666602223117,
+    666602223118,
+    666602223119,
+    666602223120,
+    666602223152,
+    666602223153,
+    666602223154,
+    666602223155,
+    666602223157,
+    666602223158,
+    666602223199,
+    666602223201,
+    666602223202,
+    666602223203,
+    666602223204,
+    666602223205,
+    666602223218,
+    666602223219,
+    666602223224,
+    666602223226,
+    666602223227,
+    666602223228,
+    666602223404,
+    666602223405,
+    666602223413,
+    666602223414,
+    666602223415,
+    666602223416,
+    666602223418,
+    666602223419,
+    666602223447,
+    666602223448,
+    666602223449,
+    666602223450,
+    666602223464,
+    666602223465,
+    666602223466,
+    666602223467,
+    666602223468,
+    666602223469,
+    666602223470,
+    666602223471,
+    666602223472,
+    666602223473,
+    666622231561,
+    666622231562,
+    666622234172
+   ],
+   "expected_length": 192364.9,
+   "reason": "v3 removed these base trg-rail SGR edges in favour of the authored Tanzania SGR project lines; keeping both double counts the corridor (rail review 01, finding 2).",
+   "guard": "every id exists in the base network with this line name; summed base `length` (m) within 1% of expected_length"
+  },
+  {
+   "line": "Morogoro - Makutupora SGR",
+   "ids": [
+    666602222897,
+    666602222918,
+    666602223200,
+    666602223231,
+    666602223232,
+    666602223233,
+    666602223234,
+    666602223235,
+    666602223236,
+    666602223237,
+    666602223238,
+    666602223239,
+    666602223327,
+    666602223328,
+    666602223329,
+    666602223330,
+    666602223331,
+    666602223332,
+    666602223333,
+    666602223343,
+    666602223344,
+    666602223345,
+    666602223369,
+    666602223371,
+    666602223421,
+    666602223422,
+    666602223479,
+    666602223482,
+    666602223483,
+    666602223484,
+    666602223493,
+    666602223494,
+    666602223495,
+    666602223496,
+    666602223497,
+    666602223498,
+    666602223499,
+    666602223500,
+    666602223501,
+    666602223502,
+    666602223503,
+    666602223504,
+    666602223522,
+    666602223523,
+    666602223524,
+    666602223525,
+    666602223526,
+    666602223535,
+    666602223536,
+    666602223537,
+    666602223538
+   ],
+   "expected_length": 342523.8,
+   "reason": "v3 removed these base trg-rail SGR edges in favour of the authored Tanzania SGR project lines; keeping both double counts the corridor (rail review 01, finding 2).",
+   "guard": "every id exists in the base network with this line name; summed base `length` (m) within 1% of expected_length"
+  },
+  {
+   "line": "SGR Phases 3 - 5",
+   "ids": [
+    666602240011
+   ],
+   "expected_length": 572044.1,
+   "reason": "v3 removed these base trg-rail SGR edges in favour of the authored Tanzania SGR project lines; keeping both double counts the corridor (rail review 01, finding 2).",
+   "guard": "every id exists in the base network with this line name; summed base `length` (m) within 1% of expected_length"
+  }
+ ],
+ "rail_project_clips": [
+  {
+   "line": "Conakry-Kankan Railway",
+   "clip_within_m_of_base": 50,
+   "reason": "The source feature also covers the existing Conakry-Kindia (CBK) / Conakry-Fria lines; v3 kept only the 598 km beyond them (rail review 01, finding 6)."
+  }
+ ],
+ "rail_line_status": [
+  {
+   "line": "Conakry-Kankan Railway",
+   "expected": [
+    "abandoned",
+    "open",
+    "planned"
+   ],
+   "value": "planned",
+   "reason": "v3 authored status; the source comment-derived status is abandoned/open (rail review 01, finding 6)."
+  },
+  {
+   "line": "Lomé to Blitta",
+   "expected": [
+    "disused",
+    "proposed"
+   ],
+   "value": "proposed",
+   "reason": "v3 authored status for the Lomé-Blitta rehabilitation (rail review 01, finding 6)."
+  },
+  {
+   "line": "Route into Lomé station",
+   "expected": [
+    "disused",
+    "proposed"
+   ],
+   "value": "proposed",
+   "reason": "v3 authored status (v3 mixed open/proposed on this short spur; set proposed with Lomé-Blitta)."
+  }
+ ],
+ "rail_connectors": [],
+ "rail_connectors_help": "Add {\"from\": [lon, lat], \"to\": [lon, lat], \"line\": \"...\", \"reason\": \"...\"} entries to author a connector for a gap listed in results/rail-connectivity-gaps.csv. Each end must lie within 1 m of an existing rail node or edge.",
+ "patches": [
+  {
+   "mode": "iww",
+   "layer": "nodes",
+   "id": "iwwn_76",
+   "geometry_wkb_hex": "01010000002C67EF8CB6544040A01B9AB2D30FC03F",
+   "field": "country",
+   "expected": "Tanzania",
+   "value": "Uganda",
+   "reason": "The IWW port workbook labels 'Landing point' (32.6618 E, 0.1255 N) Tanzania/TZA, but it lies in Uganda; v3 published UGA (review 02, finding I2)."
+  },
+  {
+   "mode": "iww",
+   "layer": "nodes",
+   "id": "iwwn_76",
+   "geometry_wkb_hex": "01010000002C67EF8CB6544040A01B9AB2D30FC03F",
+   "field": "iso3",
+   "expected": "TZA",
+   "value": "UGA",
+   "reason": "The IWW port workbook labels 'Landing point' (32.6618 E, 0.1255 N) Tanzania/TZA, but it lies in Uganda; v3 published UGA (review 02, finding I2)."
+  }
+ ],
+ "patches_help": "Guarded field edits in the legacy_edits.json format, applied after it by apply_manual_edits.py: id + normalized geometry (1e-6 deg) must match, and the current value must equal expected (or already equal value).",
+ "road_corridor_exclusions": [
+  {
+   "workbook": "road_corridors.xlsx",
+   "row": 204,
+   "corridor_name": "Madagascar – Port Beira Corridor",
+   "start_location": "Manantenina",
+   "end_location": "Manambondro",
+   "reason": "Spans three RN12a ferry crossings and duplicates the mp-chain legs, which stop at the ferry terminals; unroutable on a road-only graph (roads review 03, A3)."
+  },
+  {
+   "workbook": "road_corridors.xlsx",
+   "row": 208,
+   "corridor_name": "Madagascar – Port Beira Corridor",
+   "start_location": "Manambondro",
+   "end_location": "Farafangana",
+   "reason": "Crosses the Masihanaka ferry and duplicates the mp-chain legs (roads review 03, A3)."
+  }
+ ],
+ "ports_kept_separate": [
+  {
+   "source": "usgs",
+   "FeatureUID": "EGp04",
+   "name": "Bur Said",
+   "near": "port192",
+   "why": "USGS Bur Said is 6.2 km from Verschuur port192 (Port Said); kept as its own port, as in v3, and it anchors the Suez Canal link."
+  }
+ ],
+ "ports_kept_separate_help": "Source ports added as new ports even when within the 6.6 km identity distance of a global port. Guard: the build fails if FeatureUID is missing or its name differs."
+}

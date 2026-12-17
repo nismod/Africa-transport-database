@@ -3,33 +3,46 @@ channels:
   - conda-forge
   - nodefaults
 dependencies:
-  - python=3.14
+  - python=3.13
   - cartopy
+  - contextily
+  - awscli
+  - click
   - country_converter
+  - curl
   - fiona
+  - gdal
   - geopandas
   - haversine
   - jenkspy
+  - jq
+  - libgdal-arrow-parquet
   - mapclassify
   - matplotlib
-  - matplotlib-scalebar
   - networkx
   - numpy
+  - openpyxl
+  - osmium-tool
   - pandas
   - pip
   - pip:
       - -e .
-      - snakemake
+      - nismod-snail==0.5.4
+      - snkit @ git+https://github.com/nismod/snkit.git@794b8935055b094b4ec961dcfbd412eae3dee0a1
+  - pyarrow
+  - pyogrio
+  - pyosmium
   - pyrosm
   - python-igraph
   - quackosm
+  - rasterio
+  - requests
   - ruff
+  - rust
   - scikit-learn
   - scipy
   - seaborn
   - shapely
-  - snkit
+  - bioconda::snakemake
   - tqdm
-  - pyogrio
-  - requests
-
+  - unzip

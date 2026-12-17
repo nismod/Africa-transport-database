@@ -1,34 +1,23 @@
-import os
-
+import click
 import geopandas as gpd
 from tqdm import tqdm
 
-from aftdb.preprocess.utils_new import load_config
-
 tqdm.pandas()
 
+from aftdb.io import read_layer, write_layer
 
-def main(config):
 
-    incoming_data_path = config["paths"]["incoming_data"]
-    processed_data_path = config["paths"]["data"]
+@click.command()
+@click.option("--ourairports", required=True, type=click.Path(exists=True))
+@click.option("--airport-network", required=True, help="GeoPackage or {layer} GeoParquet template")
+@click.option("--output-ourairports", required=True, type=click.Path())
+@click.option("--output-network", required=True, help="GeoPackage or {layer} GeoParquet template")
+def main(ourairports, airport_network, output_ourairports, output_network):
+    """Filter the OurAirports layer to the airports already in the network"""
+    df_airports_ourairports = gpd.read_file(ourairports)
 
-    df_airports_ourairports = gpd.read_file(
-        os.path.join(incoming_data_path, "airports", "africa_airports_ourairport.gpkg")
-    )
-
-    df_airports_nodes = gpd.read_file(
-        os.path.join(
-            processed_data_path, "infrastructure", "africa_airport_network.gpkg"
-        ),
-        layer="nodes",
-    )
-    df_airports_edges = gpd.read_file(
-        os.path.join(
-            processed_data_path, "infrastructure", "africa_airport_network.gpkg"
-        ),
-        layer="edges",
-    )
+    df_airports_nodes = read_layer(airport_network, "nodes")
+    df_airports_edges = read_layer(airport_network, "edges")
 
     df_airports_ourairports = df_airports_ourairports.to_crs(epsg=4326)
 
@@ -48,29 +37,14 @@ def main(config):
     print(df_airports_ourairports_filtered)
 
     df_airports_ourairports_filtered.to_file(
-        os.path.join(
-            processed_data_path, "infrastructure", "africa_airport_ourairport_rev.gpkg"
-        ),
+        output_ourairports,
         layer="nodes",
         driver="GPKG",
     )
 
-    df_airports_nodes.to_file(
-        os.path.join(
-            processed_data_path, "infrastructure", "africa_airport_network_rev.gpkg"
-        ),
-        layer="nodes",
-        driver="GPKG",
-    )
-    df_airports_edges.to_file(
-        os.path.join(
-            processed_data_path, "infrastructure", "africa_airport_network_rev.gpkg"
-        ),
-        layer="edges",
-        driver="GPKG",
-    )
+    write_layer(df_airports_nodes, output_network, "nodes")
+    write_layer(df_airports_edges, output_network, "edges")
 
 
 if __name__ == "__main__":
-    CONFIG = load_config()
-    main(CONFIG)
+    main()

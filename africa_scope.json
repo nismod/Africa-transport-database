@@ -1,0 +1,24 @@
+{
+  "description": "Geographic scope of the database. Natural Earth 10m countries with CONTINENT == Africa, plus these whole countries and these parts of non-African countries. Each part is the source country's Natural Earth geometry within bbox [min_lon, min_lat, max_lon, max_lat], attributed to iso3. Used to cut the OSM extract (africa_extent.py) and to build the country boundaries used by every mode (africa_boundaries.py).",
+  "include_iso3": ["MUS", "SYC", "SHN"],
+  "full_road_network_help": "Island groups whose whole OSM road network (all 13 classes) is in the core road layer, not only trunk to tertiary roads. Each entry is a country (iso3), or the part of one inside bbox.",
+  "full_road_network": [
+    {"name": "Cabo Verde", "iso3": "CPV"},
+    {"name": "São Tomé and Príncipe", "iso3": "STP"},
+    {"name": "Comoros", "iso3": "COM"},
+    {"name": "Mauritius", "iso3": "MUS"},
+    {"name": "Seychelles", "iso3": "SYC"},
+    {"name": "Saint Helena, Ascension and Tristan da Cunha", "iso3": "SHN"},
+    {"name": "Réunion", "iso3": "REU"},
+    {"name": "Mayotte", "iso3": "MYT"},
+    {"name": "Canary Islands", "iso3": "ESP", "bbox": [-18.5, 27.4, -13.2, 29.6]},
+    {"name": "Madeira and the Savage Islands", "iso3": "PRT", "bbox": [-17.4, 29.9, -15.7, 33.2]}
+  ],
+  "include_parts": [
+    {"name": "Réunion", "source_iso3": "FRA", "iso3": "REU", "bbox": [55.1, -21.5, 56.0, -20.8]},
+    {"name": "Mayotte", "source_iso3": "FRA", "iso3": "MYT", "bbox": [44.9, -13.1, 45.4, -12.5]},
+    {"name": "Canary Islands", "source_iso3": "ESP", "iso3": "ESP", "bbox": [-18.5, 27.4, -13.2, 29.6]},
+    {"name": "Madeira and the Savage Islands", "source_iso3": "PRT", "iso3": "PRT", "bbox": [-17.4, 29.9, -15.7, 33.2]},
+    {"name": "Ceuta, Melilla and the plazas de soberanía", "source_iso3": "ESP", "iso3": "ESP", "bbox": [-5.45, 35.0, -2.38, 35.95]}
+  ]
+}

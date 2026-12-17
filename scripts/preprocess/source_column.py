@@ -1,33 +1,61 @@
-import os
+import json
+from pathlib import Path
 
+import click
 import geopandas as gpd
 from tqdm import tqdm
 
-from aftdb.preprocess.utils_new import load_config
-
 tqdm.pandas()
 
-config = load_config()
-incoming_data_path = config["paths"]["incoming_data"]
-processed_data_path = config["paths"]["data"]
+LEGACY_CITATION = "Authored preparation edits recovered from Zenodo 17861120 v3 (local archive/results); staged recipe incoming/opsis_aftdb_preparation/manual_edits/legacy_edits.json."
+
+from aftdb.io import read_layer
 
 
-def main():
+def annotate_edits(frame, recipe, mode, layer):
+    identifiers = {
+        p["id"]
+        for p in recipe.get("patches", [])
+        if p["mode"] == mode and p["layer"] == layer
+    }
+    if mode == "iww" and layer == "edges":
+        nodes = {p["id"] for p in recipe.get("patches", []) if p["mode"] == "iww"}
+        identifiers.update(
+            frame.loc[frame.from_id.isin(nodes) | frame.to_id.isin(nodes), "id"]
+        )
+    for index in frame.index[frame.id.isin(identifiers)]:
+        frame.at[index, "source"] = list(frame.at[index, "source"]) + [LEGACY_CITATION]
 
-    processed_data_path = config["paths"]["data"]
 
-    ports_nodes = gpd.read_file(
-        os.path.join(
-            processed_data_path, "infrastructure", "africa_maritime_network.gpkg"
-        ),
-        layer="nodes",
-    )
-    ports_edges = gpd.read_file(
-        os.path.join(
-            processed_data_path, "infrastructure", "africa_maritime_network.gpkg"
-        ),
-        layer="edges",
-    )
+@click.command()
+@click.option("--maritime", required=True, help="GeoPackage or {layer} GeoParquet template")
+@click.option("--airports", required=True, help="GeoPackage or {layer} GeoParquet template")
+@click.option("--multimodal", required=True, help="GeoPackage or {layer} GeoParquet template")
+@click.option("--railways", required=True, type=click.Path(exists=True))
+@click.option("--iww", required=True, type=click.Path(exists=True))
+@click.option("--output-maritime", required=True, type=click.Path())
+@click.option("--output-airports", required=True, type=click.Path())
+@click.option("--output-multimodal", required=True, type=click.Path())
+@click.option("--output-railways", required=True, type=click.Path())
+@click.option("--output-iww", required=True, type=click.Path())
+@click.option("--legacy-edits", type=click.Path(exists=True))
+def main(
+    maritime,
+    airports,
+    multimodal,
+    railways,
+    iww,
+    output_maritime,
+    output_airports,
+    output_multimodal,
+    output_railways,
+    output_iww,
+    legacy_edits,
+):
+    """Add the data-source citation column to every published network layer"""
+    recipe = json.loads(Path(legacy_edits).read_text()) if legacy_edits else {}
+    ports_nodes = read_layer(maritime, "nodes")
+    ports_edges = read_layer(maritime, "edges")
 
     source_port = [
         "Padilla, A. D., Otarod, D., Deloach-Overton, S. W., Kemna, R. F., Freeman, P. A., Wolfe, E. R., ... & Brioche, A. S. Compilation of geospatial data (GIS) for the mineral industries and related infrastructure of Africa. US Geological Survey. https://doi.org/10.5066/P97EQWXP (2021).",
@@ -36,7 +64,7 @@ def main():
 
     source_other = [
         "UN Global Platform; IMF PortWatch https://portwatch.imf.org/",
-        "Verschuur, J. Global multi-hazard risk to port infrastructure and trade. Mendeley Data. V1, doi: 10.17632/kdyt24tsh5.1 (2022).",
+        "Verschuur, J. Global port supply-chains. Mendeley Data. V1, doi: 10.17632/vzzy3b9gg4.1 (2022).",
         "Modelled",
     ]
 
@@ -58,47 +86,29 @@ def main():
     ].apply(lambda _: source_other, axis=1)
     ports_edges["source"] = [
         [
-            "Verschuur, J. Global multi-hazard risk to port infrastructure and trade. Mendeley Data. V1, doi: 10.17632/kdyt24tsh5.1 (2022).",
+            "Verschuur, J. Global port supply-chains. Mendeley Data. V1, doi: 10.17632/vzzy3b9gg4.1 (2022).",
             "Modelled",
         ]
     ] * len(ports_edges)
 
     ports_edges.to_file(
-        os.path.join(
-            processed_data_path,
-            "infrastructure",
-            "africa_maritime_network_withsources.gpkg",
-        ),
+        output_maritime,
         layer="edges",
         driver="GPKG",
     )
     ports_nodes.to_file(
-        os.path.join(
-            processed_data_path,
-            "infrastructure",
-            "africa_maritime_network_withsources.gpkg",
-        ),
+        output_maritime,
         layer="nodes",
         driver="GPKG",
     )
 
-    air_nodes_df = gpd.read_file(
-        os.path.join(
-            processed_data_path, "infrastructure", "africa_airport_network_rev.gpkg"
-        ),
-        layer="nodes",
-    )
-    air_edges_df = gpd.read_file(
-        os.path.join(
-            processed_data_path, "infrastructure", "africa_airport_network_rev.gpkg"
-        ),
-        layer="edges",
-    )
+    air_nodes_df = read_layer(airports, "nodes")
+    air_edges_df = read_layer(airports, "edges")
 
     air_nodes_df["source"] = [
         [
             "World Bank Group. Global Airports: Locations of airports with international travel. https://datacatalog.worldbank.org/search/dataset/0038117/Global-Airports (2020).",
-            "OurAirports. Airport data. https://ourairports.com/ (accessed June 2025).",
+            "OurAirports. Airport data. https://ourairports.com/data/ (local workflow input snapshot).",
             "Modelled",
         ]
     ] * len(air_nodes_df)
@@ -107,121 +117,45 @@ def main():
             "World Bank Group. Global Airports: Locations of airports with international travel. https://datacatalog.worldbank.org/search/dataset/0038117/Global-Airports (2020)."
         ]
     ] * len(air_edges_df)
+    added_codes = {a["iata_code"] for a in recipe.get("add_airports", [])}
+    for index in air_nodes_df.index[air_nodes_df.iata_code.isin(added_codes)]:
+        air_nodes_df.at[index, "source"] = [
+            "OurAirports. Airport data. https://ourairports.com/data/ (local workflow input snapshot).",
+            LEGACY_CITATION,
+        ]
 
     print(air_nodes_df)
     print(air_edges_df)
 
     air_edges_df.to_file(
-        os.path.join(
-            processed_data_path,
-            "infrastructure",
-            "africa_airport_network_withsources.gpkg",
-        ),
+        output_airports,
         layer="edges",
         driver="GPKG",
     )
     air_nodes_df.to_file(
-        os.path.join(
-            processed_data_path,
-            "infrastructure",
-            "africa_airport_network_withsources.gpkg",
-        ),
+        output_airports,
         layer="nodes",
         driver="GPKG",
     )
 
-    multi_df = gpd.read_file(
-        os.path.join(
-            processed_data_path, "infrastructure", "africa_multimodal_rev.gpkg"
-        ),
-        layer="edges",
-    )
+    multi_df = read_layer(multimodal, "edges")
 
     multi_df["source"] = [["Modelled"]] * len(multi_df)
 
     print(multi_df)
 
     multi_df.to_file(
-        os.path.join(
-            processed_data_path, "infrastructure", "africa_multimodal_withsources.gpkg"
-        ),
-        layer="edges",
-        driver="GPKG",
-    )
-
-    roads_nodes_df = gpd.read_file(
-        os.path.join(
-            processed_data_path, "infrastructure", "africa_roads_network.gpkg"
-        ),
-        layer="nodes",
-    )
-    roads_edges_df = gpd.read_file(
-        os.path.join(
-            processed_data_path, "infrastructure", "africa_roads_network.gpkg"
-        ),
-        layer="edges",
-    )
-
-    source_corridors_edges = [
-        "AfDB. Cross-border Road Corridors: The Quest to Integrate Africa.(2019)",
-        "Expanding Market Access in Africa and Nurturing Continental Integration. (2023).",
-        "Tripartite Transport and Transit Facilitation Programme (TTTFP). https://tttfp.org/corridors/all-corridors/ (2019).",
-        "Open Street Maps. Open Street Maps. https://download.geofabrik.de/ (2021).",
-        "Modelled",
-    ]
-
-    source_other_edges = [
-        "Open Street Maps. Open Street Maps. https://download.geofabrik.de/ (2021).",
-        "Modelled",
-    ]
-
-    mask_corridors = roads_edges_df["corridor_name"].notna()
-    mask_other = roads_edges_df["corridor_name"].isna()
-
-    roads_edges_df.loc[mask_corridors, "source"] = roads_edges_df.loc[
-        mask_corridors
-    ].apply(lambda _: source_corridors_edges, axis=1)
-
-    roads_edges_df.loc[mask_other, "source"] = roads_edges_df.loc[mask_other].apply(
-        lambda _: source_other_edges, axis=1
-    )
-
-    roads_nodes_df["source"] = [
-        [
-            "Open Street Maps. Open Street Maps. https://download.geofabrik.de/ (2021).",
-            "Modelled",
-        ]
-    ] * len(roads_nodes_df)
-
-    roads_nodes_df.to_file(
-        os.path.join(
-            processed_data_path,
-            "infrastructure",
-            "africa_roads_network_withsources.gpkg",
-        ),
-        layer="nodes",
-        driver="GPKG",
-    )
-    roads_edges_df.to_file(
-        os.path.join(
-            processed_data_path,
-            "infrastructure",
-            "africa_roads_network_withsources.gpkg",
-        ),
+        output_multimodal,
         layer="edges",
         driver="GPKG",
     )
 
     rail_nodes_df = gpd.read_file(
-        os.path.join(
-            processed_data_path, "infrastructure", "africa_railways_network.gpkg"
-        ),
+        railways,
         layer="nodes",
     )
     rail_edges_df = gpd.read_file(
-        os.path.join(
-            processed_data_path, "infrastructure", "africa_railways_network.gpkg"
-        ),
+        railways,
         layer="edges",
     )
 
@@ -266,31 +200,25 @@ def main():
         mask_rail_edges2
     ].apply(lambda _: source_rail_edges2, axis=1)
 
+    annotate_edits(rail_nodes_df, recipe, "railways", "nodes")
+    annotate_edits(rail_edges_df, recipe, "railways", "edges")
     rail_nodes_df.to_file(
-        os.path.join(
-            processed_data_path,
-            "infrastructure",
-            "africa_railways_network_withsources.gpkg",
-        ),
+        output_railways,
         layer="nodes",
         driver="GPKG",
     )
     rail_edges_df.to_file(
-        os.path.join(
-            processed_data_path,
-            "infrastructure",
-            "africa_railways_network_withsources.gpkg",
-        ),
+        output_railways,
         layer="edges",
         driver="GPKG",
     )
 
     iww_df_nodes = gpd.read_file(
-        os.path.join(processed_data_path, "infrastructure", "africa_iww_network.gpkg"),
+        iww,
         layer="nodes",
     )
     iww_df_edges = gpd.read_file(
-        os.path.join(processed_data_path, "infrastructure", "africa_iww_network.gpkg"),
+        iww,
         layer="edges",
     )
 
@@ -356,17 +284,15 @@ def main():
         axis=1,
     )
 
+    annotate_edits(iww_df_nodes, recipe, "iww", "nodes")
+    annotate_edits(iww_df_edges, recipe, "iww", "edges")
     iww_df_nodes.to_file(
-        os.path.join(
-            processed_data_path, "infrastructure", "africa_iww_network_withsources.gpkg"
-        ),
+        output_iww,
         layer="nodes",
         driver="GPKG",
     )
     iww_df_edges.to_file(
-        os.path.join(
-            processed_data_path, "infrastructure", "africa_iww_network_withsources.gpkg"
-        ),
+        output_iww,
         layer="edges",
         driver="GPKG",
     )

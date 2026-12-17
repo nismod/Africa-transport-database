@@ -2,18 +2,30 @@ import json
 import os
 import re
 
+import click
 import geopandas as gpd
 import numpy as np
 import pandas as pd
-from shapely.geometry import LineString
+from shapely.geometry import LineString, Point
 from tqdm import tqdm
 
-from aftdb.preprocess.utils_new import (
-    ckdnearest,
+from aftdb import ids
+from aftdb.boundaries import add_iso_code
+from aftdb.geo import geodesic_lengths, nearest_join
+from aftdb.ids import prefixed
+from aftdb.rail import (
+    RailGraph,
+    add_authored_connectors,
+    clip_to_base,
+    connectivity_gaps,
+    delete_base_edges,
+    join_dangling_ends,
+    set_line_status,
+)
+from aftdb.utils import (
     components,
     convert_json_geopandas,
     create_network_from_nodes_and_edges,
-    load_config,
 )
 
 tqdm.pandas()
@@ -33,41 +45,79 @@ def add_attributes(dataframe, columns_attributes):
     return dataframe
 
 
-def add_iso_code(df, df_id_column, incoming_data_path):
-    # Insert countries' ISO CODE
-    africa_boundaries = gpd.read_file(
-        os.path.join(
-            incoming_data_path,
-            "Africa_GIS Supporting Data",
-            "a. Africa_GIS Shapefiles",
-            "AFR_Political_ADM0_Boundaries.shp",
-            "AFR_Political_ADM0_Boundaries.shp",
+def restore_missing_endpoint_nodes(edges, nodes):
+    """Restore omitted base-network nodes using their incident edge endpoints."""
+    missing = (set(edges.source) | set(edges.target)) - set(nodes.oid)
+    coordinates = {}
+    for row in edges.loc[
+        edges.source.isin(missing) | edges.target.isin(missing)
+    ].itertuples():
+        for oid, point in (
+            (row.source, row.geometry.coords[0]),
+            (row.target, row.geometry.coords[-1]),
+        ):
+            if oid not in missing:
+                continue
+            if (
+                oid in coordinates
+                and Point(coordinates[oid]).distance(Point(point)) > 1e-5
+            ):
+                raise ValueError(
+                    f"Conflicting edge endpoint coordinates for missing rail node {oid}"
+                )
+            coordinates[oid] = point
+    if coordinates:
+        recovered = gpd.GeoDataFrame(
+            [
+                {"oid": oid, "geometry": Point(point)}
+                for oid, point in sorted(coordinates.items())
+            ],
+            geometry="geometry",
+            crs=nodes.crs,
         )
-    )
-    africa_boundaries.rename(columns={"DsgAttr03": "iso3"}, inplace=True)
-    # Spatial join
-    m = gpd.sjoin(
-        df, africa_boundaries[["geometry", "iso3"]], how="left", predicate="within"
-    ).reset_index()
-    m = m[~m["iso3"].isna()]
-    un = df[~df[df_id_column].isin(m[df_id_column].values.tolist())]
-    un = gpd.sjoin_nearest(
-        un, africa_boundaries[["geometry", "iso3"]], how="left"
-    ).reset_index()
-    m = pd.concat([m, un], axis=0, ignore_index=True)
-    return m
+        nodes = gpd.GeoDataFrame(
+            pd.concat([nodes, recovered], ignore_index=True),
+            geometry="geometry",
+            crs=nodes.crs,
+        )
+        print(f"Restored {len(recovered)} omitted base rail nodes from edge endpoints")
+    return nodes
 
 
-def main(config):
-    incoming_data_path = config["paths"]["incoming_data"]
-    processed_data_path = config["paths"]["data"]
-
-    epsg_meters = 3395  # To convert geometries to measure distances in meters
+@click.command()
+@click.option("--africa-adm0", required=True, type=click.Path(exists=True))
+@click.option("--africa-railways", required=True, type=click.Path(exists=True))
+@click.option("--africa-rail-nodes", required=True, type=click.Path(exists=True))
+@click.option("--output-network", required=True, type=click.Path())
+@click.option("--corridor-dir", required=True, type=click.Path(exists=True))
+@click.option("--project-output-dir", required=True, type=click.Path())
+@click.option("--authored-edits", required=True, type=click.Path(exists=True))
+@click.option("--gap-report", required=True, type=click.Path())
+@click.option("--join-report", required=True, type=click.Path())
+@click.option("--join-threshold-m", default=300.0, show_default=True)
+def main(
+    africa_adm0,
+    africa_railways,
+    africa_rail_nodes,
+    output_network,
+    corridor_dir,
+    project_output_dir,
+    authored_edits,
+    gap_report,
+    join_report,
+    join_threshold_m,
+):
+    """Build the Africa railway network from OSM and corridor project data"""
+    with open(authored_edits, encoding="utf8") as fh:
+        authored = json.load(fh)
+    clips = {clip["line"]: clip for clip in authored.get("rail_project_clips", [])}
+    base_edges_for_clips = gpd.read_file(africa_railways, layer="edges")
 
     # Read a number of rail network files and convert them to networks first
 
     # from the Africa Corridor development dataset
-    rail_paths = os.path.join(incoming_data_path, "africa_corridor_developments")
+    rail_paths = project_output_dir
+    os.makedirs(rail_paths, exist_ok=True)
     input_descriptions = [
         {
             "project_name": "Conakry-Kankan Railway",
@@ -131,10 +181,10 @@ def main(config):
         },
         {
             "project_name": "Isaka Kigali Gitega Railway",
-            "points_file": "Dar_es.gpkg",
-            "lines_file": "Dar_es.gpkg",
-            "points_layer": "dar_es_points",
-            "lines_layer": "dar_es_lines",
+            "points_file": "isaka_kigali_gitega_lines.gpkg",
+            "lines_file": "isaka_kigali_gitega_lines.gpkg",
+            "points_layer": "nodes",
+            "lines_layer": "lines",
             "project_attributes": {
                 "country": "Tanzania-Rwanda-Burundi",
                 "status": "proposed",
@@ -146,10 +196,10 @@ def main(config):
         },
         {
             "project_name": "East Africa Railway",
-            "points_file": "eastafrica_rail.gpkg",
-            "lines_file": "eastafrica_rail.gpkg",
-            "points_layer": "eastafrica_points",
-            "lines_layer": "eastafrica_edges",
+            "points_file": "eastafrica_lines.gpkg",
+            "lines_file": "eastafrica_lines.gpkg",
+            "points_layer": "nodes",
+            "lines_layer": "lines",
             "project_attributes": {
                 "country": "Kenya-Uganda-DRC-Rwanda-Burundi-South Sudan-Ethopia",
                 "status": "proposed",
@@ -182,7 +232,7 @@ def main(config):
             "lines_layer": "lines",
             "project_attributes": {
                 "country": "Tanzania",
-                "status": "contruction",
+                "status": "construction",
                 "mode": "mixed",
                 "gauge": 1435,
                 "line": "Tanzania SGR Project",
@@ -212,7 +262,7 @@ def main(config):
             distance_threshold = inputs["distance_threshold"]
             if inputs["points_file"] is not None:
                 df_points = gpd.read_file(
-                    os.path.join(rail_paths, inputs["points_file"]),
+                    os.path.join(corridor_dir, inputs["points_file"]),
                     layer=inputs["points_layer"],
                 )
                 df_points.columns = map(str.lower, df_points.columns)
@@ -258,7 +308,7 @@ def main(config):
                 )
             else:
                 df_lines = gpd.read_file(
-                    os.path.join(rail_paths, inputs["lines_file"]),
+                    os.path.join(corridor_dir, inputs["lines_file"]),
                     layer=inputs["lines_layer"],
                 )
 
@@ -282,6 +332,8 @@ def main(config):
                 "Tanzania Standard Gauge Railway",
                 "Togo Rail",
                 "Standard Gauge Railway",
+                "Isaka Kigali Gitega Railway",
+                "East Africa Railway",
             ]:
                 df_lines = df_lines[
                     [
@@ -300,10 +352,31 @@ def main(config):
                     ["country", "line", "status", "mode", "gauge", "geometry"]
                 ]
 
+            for line_name in set(df_lines["line"]) & set(clips):
+                selected = df_lines["line"] == line_name
+                clipped = clip_to_base(
+                    df_lines[selected],
+                    base_edges_for_clips,
+                    clips[line_name]["clip_within_m_of_base"],
+                )
+                print(
+                    f"* Clipped {line_name} to {geodesic_lengths(clipped.geometry).sum() / 1000:.1f} km"
+                )
+                df_lines = gpd.GeoDataFrame(
+                    pd.concat([df_lines[~selected], clipped], ignore_index=True),
+                    geometry="geometry",
+                    crs=df_lines.crs,
+                )
+
             df_crs = int(str(df_lines.crs).split(":")[1])
 
             network = create_network_from_nodes_and_edges(
-                df_points, df_lines, "", geometry_precision=True
+                df_points,
+                df_lines,
+                "",
+                geometry_precision=True,
+                drop_duplicate_nodes=True,
+                check_linestrings=False,
             )
 
             edges, nodes = components(
@@ -324,7 +397,7 @@ def main(config):
             # Join network components which are very close
             all_components = list(set(nodes["component"].values.tolist()))
             component_dfs = []
-            nodes = nodes.to_crs(epsg=epsg_meters)
+            nodes = nodes.to_crs(epsg=4326)
             for c in range(len(all_components) - 1):
                 for p in range(c + 1, len(all_components)):
                     c1 = nodes[nodes["component"] == all_components[c]][
@@ -333,7 +406,7 @@ def main(config):
                     c2 = nodes[nodes["component"] == all_components[p]][
                         ["node_id", "geometry"]
                     ]
-                    distances = ckdnearest(c1, c2)
+                    distances = nearest_join(c1, c2)
                     distances = distances[distances["dist"] <= distance_threshold]
                     print(distances)
                     if len(distances.index) > 0:
@@ -348,6 +421,7 @@ def main(config):
                             columns={"node_id": "to_node", "geometry": "to_geometry"},
                             inplace=True,
                         )
+                        distances = distances.reset_index(drop=True)
                         distances["geometry"] = distances.progress_apply(
                             lambda x: LineString([x.from_geometry, x.to_geometry]),
                             axis=1,
@@ -367,7 +441,7 @@ def main(config):
                             distances, inputs["project_attributes"]
                         )
                         distances = gpd.GeoDataFrame(
-                            distances, geometry="geometry", crs=epsg_meters
+                            distances, geometry="geometry", crs=4326
                         )
                         distances = distances.to_crs(epsg=df_crs)
                         component_dfs.append(distances)
@@ -377,10 +451,8 @@ def main(config):
             if len(component_dfs) > 0:
                 edges = pd.concat([edges] + component_dfs, axis=0, ignore_index=True)
                 edges = gpd.GeoDataFrame(edges, geometry="geometry", crs=df_lines.crs)
-                edges = edges.to_crs(epsg=epsg_meters)
-                edges["length_m"] = edges.geometry.length
+                edges["length_m"] = geodesic_lengths(edges.geometry)
                 edges = edges[edges["length_m"] > 0]
-                edges = edges.to_crs(epsg=df_crs)
 
             edges, nodes = components(
                 edges, nodes, "node_id", "edge_id", "from_node", "to_node"
@@ -399,7 +471,7 @@ def main(config):
 
     # Other databases
     input_descriptions = [
-        {"project_name": "Guinea Lines", "find_nearest": False},
+        {"project_name": "Conakry-Kankan Railway", "find_nearest": False},
         {"project_name": "Simandou railway project", "find_nearest": False},
         {"project_name": "Togo Rail", "find_nearest": False},
         {"project_name": "Ghana Burkina Faso", "find_nearest": False},
@@ -433,27 +505,23 @@ def main(config):
     processinng_step_two = True
     if processinng_step_two is True:
         rail_edges = gpd.read_file(
-            os.path.join(
-                incoming_data_path,
-                "africa_rail_network",
-                "network_data",
-                "africa_railways.gpkg",
-            ),
+            africa_railways,
             layer="edges",
         )
         max_edge_id = max(rail_edges.oid.values.tolist())
-        df_crs = int(str(rail_edges.crs).split(":")[1])
-        rail_nodes_path = os.path.join(
-            incoming_data_path,
-            "africa_rail_network",
-            "network_data",
-            "africa_rail_nodes.geojson",
+        rail_edges = delete_base_edges(
+            rail_edges, authored.get("rail_base_edge_deletions", [])
         )
+        df_crs = int(str(rail_edges.crs).split(":")[1])
+        rail_nodes_path = africa_rail_nodes
         with open(rail_nodes_path, encoding="utf8") as fh:
             rail_nodes = json.load(fh)
         rail_nodes = convert_json_geopandas(rail_nodes)
         rail_nodes = rail_nodes.to_crs(epsg=4326)
+        rail_nodes = restore_missing_endpoint_nodes(rail_edges, rail_nodes)
         max_node_id = max(rail_nodes.oid.values.tolist())
+        base_max_node_id = max_node_id
+        base_max_edge_id = max_edge_id
 
         select_ids = list(
             set(
@@ -509,10 +577,10 @@ def main(config):
             max_edge_id = max(max_edge_id + 1 + df_edges.index.values)
             if inputs["find_nearest"] is True:
                 distance_threshold = inputs["distance_threshold"]
-                c2 = rail_nodes.copy()[["oid", "geometry"]].to_crs(epsg=epsg_meters)
-                c1 = df_nodes.copy()[["oid", "geometry"]].to_crs(epsg=epsg_meters)
+                c2 = rail_nodes.copy()[["oid", "geometry"]].to_crs(epsg=4326)
+                c1 = df_nodes.copy()[["oid", "geometry"]].to_crs(epsg=4326)
                 c1.rename(columns={"oid": "source"}, inplace=True)
-                dist = ckdnearest(c1, c2)
+                dist = nearest_join(c1, c2)
                 same_points = dist[dist["dist"] <= 1.0e-2]
                 if len(same_points.index) > 0:
                     for r in same_points.itertuples():
@@ -541,7 +609,7 @@ def main(config):
                     )
                     distances = add_attributes(distances, inputs["project_attributes"])
                     distances = gpd.GeoDataFrame(
-                        distances, geometry="geometry", crs=epsg_meters
+                        distances, geometry="geometry", crs=4326
                     )
                     distances = distances.to_crs(epsg=df_crs)
                     all_edges.append(distances)
@@ -553,6 +621,39 @@ def main(config):
 
         all_edges = pd.concat(all_edges, axis=0, ignore_index=True)
         all_nodes = pd.concat(all_nodes, axis=0, ignore_index=True)
+        all_edges = gpd.GeoDataFrame(all_edges, geometry="geometry", crs=rail_edges.crs)
+        all_nodes = gpd.GeoDataFrame(all_nodes, geometry="geometry", crs=rail_edges.crs)
+        all_edges = set_line_status(all_edges, authored.get("rail_line_status", []))
+
+        # Close T-junctions: project line ends that stop short of (or overshoot)
+        # another line mid-span are joined to the nearest edge, not only to the
+        # nearest node. Then add authored connectors for reviewed gaps.
+        graph = RailGraph(all_edges, all_nodes)
+        project_nodes = set(all_nodes.oid[all_nodes.oid > base_max_node_id])
+        joins = join_dangling_ends(graph, project_nodes, join_threshold_m)
+        joins += add_authored_connectors(graph, authored.get("rail_connectors", []))
+        project_edges = set(all_edges.oid[all_edges.oid > base_max_edge_id]) | {
+            oid for oid in graph.current_edges().oid if oid > base_max_edge_id
+        }
+        gaps, watch = connectivity_gaps(
+            graph,
+            project_edges,
+            [
+                "East Africa Standard Gauge Railway",
+                "Ethio-Djibouti Railway",
+                "Great Lakes Line (Kisangani – Ubundu)",
+                "Tema-Ouagadougou Railway",
+                "Lomé – Cinkassé Railway",
+                "Conakry-Kankan Railway",
+            ],
+        )
+        os.makedirs(os.path.dirname(gap_report) or ".", exist_ok=True)
+        gaps.to_csv(gap_report, index=False)
+        watch.to_csv(gap_report.replace(".csv", "-watch.csv"), index=False)
+        pd.DataFrame(joins).to_csv(join_report, index=False)
+        print(watch.to_string(index=False))
+        all_edges = graph.current_edges()
+        all_nodes = graph.current_nodes()
 
         edges, nodes = components(
             all_edges, all_nodes, "oid", "oid", "source", "target"
@@ -560,7 +661,7 @@ def main(config):
         print("* Added components")
 
         nodes = gpd.GeoDataFrame(nodes, geometry="geometry", crs=rail_edges.crs)
-        nodes = add_iso_code(nodes, "oid", incoming_data_path)
+        nodes = add_iso_code(nodes, africa_adm0)
         for del_col in ["node_id", "index", "index_right"]:
             if del_col in nodes.columns.values.tolist():
                 nodes.drop(del_col, axis=1, inplace=True)
@@ -570,9 +671,7 @@ def main(config):
         edges = gpd.GeoDataFrame(edges, geometry="geometry", crs=rail_edges.crs)
         if "length" in edges.columns.values.tolist():
             edges.drop("length", axis=1, inplace=True)
-        edges = edges.to_crs(epsg=epsg_meters)
-        edges["length_m"] = edges.geometry.length
-        edges = edges.to_crs(epsg=df_crs)
+        edges["length_m"] = geodesic_lengths(edges.geometry)
 
         edges = pd.merge(
             edges,
@@ -594,36 +693,33 @@ def main(config):
         edges.rename(columns={"iso3": "to_iso_a3"}, inplace=True)
         edges.drop("id", axis=1, inplace=True)
 
-        nodes["id"] = nodes.progress_apply(lambda x: f"railn_{x.id}", axis=1)
-        edges["oid"] = edges.progress_apply(lambda x: f"raile_{x.oid}", axis=1)
-        edges["source"] = edges.progress_apply(lambda x: f"railn_{x.source}", axis=1)
-        edges["target"] = edges.progress_apply(lambda x: f"railn_{x.target}", axis=1)
+        nodes["id"] = prefixed(ids.RAIL_NODE, nodes.id)
+        edges["oid"] = prefixed(ids.RAIL_EDGE, edges.oid)
+        edges["source"] = prefixed(ids.RAIL_NODE, edges.source)
+        edges["target"] = prefixed(ids.RAIL_NODE, edges.target)
         edges.rename(
             columns={
                 "oid": "id",
                 "source": "from_id",
                 "target": "to_id",
                 "type": "infra",
+                "from_iso_a3": "from_iso3",
+                "to_iso_a3": "to_iso3",
             },
             inplace=True,
         )
 
         gpd.GeoDataFrame(nodes, geometry="geometry", crs=rail_edges.crs).to_file(
-            os.path.join(
-                processed_data_path, "infrastructure", "africa_railways_network.gpkg"
-            ),
+            output_network,
             layer="nodes",
             driver="GPKG",
         )
         gpd.GeoDataFrame(edges, geometry="geometry", crs=rail_edges.crs).to_file(
-            os.path.join(
-                processed_data_path, "infrastructure", "africa_railways_network.gpkg"
-            ),
+            output_network,
             layer="edges",
             driver="GPKG",
         )
 
 
 if __name__ == "__main__":
-    CONFIG = load_config()
-    main(CONFIG)
+    main()

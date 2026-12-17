@@ -1,11 +1,15 @@
-# Data 
+# Data
 *.osm.pbf
 *.gpkg
 data/*
+incoming/*
 incoming_data/*
+archive/
+.workflow-deps/
 figures/*
 processed_data/*
 .bak/*
+results/
 
 # Snakemake
 .snakemake/
@@ -23,6 +27,13 @@ __pycache__
 *.pyd
 *.pyc
 .ipynb_checkpoints
+.ruff_cache/
 
 # Docs
 docs/_build
+# pixi environments
+.pixi/*
+!.pixi/config.toml
+
+# Local review notes
+REVIEW.md

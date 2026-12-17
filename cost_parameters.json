@@ -1,0 +1,19 @@
+{
+  "status": "provisional",
+  "status_note": "Cost tables are provisional: the cost workbooks (Roads_Costs.xlsx, Rail_Costs.xlsx) cite their sources only by codes 1-5 with no reference list. Replace this note once the references are recorded.",
+  "price_year": 2025,
+  "deflator": {
+    "name": "US BEA Gross domestic product: implicit price deflator, annual, index 2017=100",
+    "source": "FRED series A191RD3A086NBEA, https://fred.stlouisfed.org/series/A191RD3A086NBEA (retrieved 2026-12-04)",
+    "index": {"2010": 89.632, "2020": 105.377, "2025": 128.893}
+  },
+  "discounting": {
+    "rate_percent": 2.0,
+    "base_year": 2025,
+    "end_year": 2050,
+    "annual_om": "O&M is charged every year 2026-2050, discounted to 2025",
+    "periodic_reconstruction_interval_years": 4,
+    "periodic_reconstruction": "Roads only: the Reconstruction/Upgrade rate is charged every 4 years (2029, 2033, ..., 2049), discounted to 2025",
+    "capital": "Capital (replacement or upgrade) is counted once, in 2025, undiscounted"
+  }
+}

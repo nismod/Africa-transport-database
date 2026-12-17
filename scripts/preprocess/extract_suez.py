@@ -1,47 +1,39 @@
 # Code to extract the suez canal navigation route
-import os
 import re
 
+import click
 import geopandas as gpd
 import pandas as pd
 from tqdm import tqdm
 
-from aftdb.preprocess.utils import (
-    components,
-    create_network_from_nodes_and_edges,
-    load_config,
-)
+from aftdb.utils import components, create_network_from_nodes_and_edges
 
 tqdm.pandas()
 
+SUEZ_NAMES = {"قناة السويس", "قناة السويس الجديدة", "Suez Canal", "New Suez Canal"}
 
-def main(config):
-    incoming_data_path = config["paths"]["incoming_data"]
-    # Read the OSM data and the suez canal IDs
-    waterways = gpd.read_file(
-        os.path.join(
-            incoming_data_path, "egypt-latest-free.shp", "gis_osm_waterways_free_1.shp"
-        )
-    )
-    waterways["osm_id"] = waterways["osm_id"].astype(int)
-    suez_ids = pd.read_csv(
-        os.path.join(incoming_data_path, "egypt-latest-free.shp", "suez_canal_ids.csv")
-    )
-    suez_ids = [int(n) for n in suez_ids["osm_id"].values.tolist()]
-    suez_canal = waterways[waterways["osm_id"].isin(suez_ids)]
+
+@click.command()
+@click.option("--waterways", required=True, type=click.Path(exists=True))
+@click.option("--global-ports", required=True, type=click.Path(exists=True))
+@click.option("--output-network", required=True, type=click.Path())
+def main(waterways, global_ports, output_network):
+    """Turn the Suez Canal OpenStreetMap waterways into a topological network"""
+    # Canal ways named as the Suez Canal or the New Suez Canal. The explicit
+    # names leave out the separately named freshwater (Ismailia) canal.
+    waterways_df = gpd.read_parquet(waterways)
+    names = waterways_df["name"].isin(SUEZ_NAMES) | waterways_df["name_en"].isin(SUEZ_NAMES)
+    suez_canal = waterways_df[(waterways_df["waterway"] == "canal") & names]
+    if suez_canal.empty:
+        raise click.ClickException("No OSM canal ways named as the Suez Canal")
     # Convert to a topological network
     network = create_network_from_nodes_and_edges(None, suez_canal, "water")
-    edges, nodes = components(network.edges, network.nodes, "node_id")
+    edges, nodes = components(
+        network.edges, network.nodes, "node_id", "edge_id", "from_node", "to_node"
+    )
 
     # Rename nodes to match global nodes layer
-    df_global_ports = gpd.read_file(
-        os.path.join(
-            incoming_data_path,
-            "Global port supply-chains",
-            "Network",
-            "nodes_maritime.gpkg",
-        )
-    )
+    df_global_ports = gpd.read_file(global_ports)
 
     nodes["infra"] = "maritime"
     prt = df_global_ports[df_global_ports["infra"] == "maritime"]
@@ -49,7 +41,9 @@ def main(config):
         [int(re.findall(r"\d+", v)[0]) for v in prt["id"].values.tolist()]
     )
     nodes["id"] = list(max_port_id + 1 + nodes.index.values)
-    nodes["id"] = nodes.progress_apply(lambda x: f"maritime{x.id}", axis=1)
+    # Source form without the underscore, like the global maritime nodes;
+    # ports_new_merge normalises both with ids.underscore_ids.
+    nodes["id"] = "maritime" + nodes.id.astype(str)
     edges = pd.merge(
         edges,
         nodes[["node_id", "id"]],
@@ -71,22 +65,13 @@ def main(config):
     edges["from_infra"] = "maritime"
     edges["to_infra"] = "maritime"
     # Write the Suez Canal routes to a GPKG
-    gpd.GeoDataFrame(edges, geometry="geometry", crs=waterways.crs).to_file(
-        os.path.join(
-            incoming_data_path, "egypt-latest-free.shp", "suez_canal_network.gpkg"
-        ),
-        layer="edges",
-        driver="GPKG",
+    gpd.GeoDataFrame(edges, geometry="geometry", crs=waterways_df.crs).to_file(
+        output_network, layer="edges", driver="GPKG"
     )
-    gpd.GeoDataFrame(nodes, geometry="geometry", crs=waterways.crs).to_file(
-        os.path.join(
-            incoming_data_path, "egypt-latest-free.shp", "suez_canal_network.gpkg"
-        ),
-        layer="nodes",
-        driver="GPKG",
+    gpd.GeoDataFrame(nodes, geometry="geometry", crs=waterways_df.crs).to_file(
+        output_network, layer="nodes", driver="GPKG"
     )
 
 
 if __name__ == "__main__":
-    CONFIG = load_config()
-    main(CONFIG)
+    main()

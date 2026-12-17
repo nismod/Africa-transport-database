@@ -1,0 +1,257 @@
+FOLLOW-UP PLAN — African Transport Systems Database
+Started 2026-11-09 after the configured-input rebuild.
+Reviewed 2026-11-12 against the saved comparison reports.
+
+Purpose
+Keep a concrete backlog of observed snags and opportunities. These are planned
+follow-ups, not changes already made. Retain archive/ as a read-only reference.
+The earlier snakemake-next-steps.txt is historical context and is preserved.
+
+ASSESSMENT CHECKLIST — archive/results (v3) versus data/zenodo/next
+
+Scope: these comparisons describe the completed 2026-11-09 package using OSM
+20260928, NOT a full rebuild with the newly pinned snkit commit. Freeze the
+compared hashes from results/comparison/comparison.json; repeat this checklist
+after the next full build. A difference is not yet an attributed source update.
+
+Potential errors or release blockers — assess first
+
+[ ] Rail: explain +5.68% stored edge-km against only +0.25% edge records.
+    Several East African projects approximately double in length; Isaka-Kigali-
+    Gitega rises from 613 to 2,438 km. Check duplicate/overlapping alignments,
+    directed-edge conventions, recovered inputs and stored versus geometric
+    lengths. Components also rise 64 -> 81: map new breaks separately from
+    legitimate disconnected projects. Recalculate affected costs after review.
+
+[ ] Roads and scope: diagnose six unroutable primary Madagascar waypoint pairs;
+    determine whether each is a source gap, waypoint/snap issue or processing
+    error. Decide whether omitted Mayotte, Reunion and Saint Helena are in scope.
+    Investigate MAR/ESH/ESP changes spatially before calling them OSM changes.
+
+[ ] Transfers: inspect the largest changed/new multimodal links. Stored length
+    rises 16.39% with only 24 extra links. Check snap distances, facility identity,
+    endpoint CRS/coordinates, barriers and access plausibility; compare route
+    reachability using the combined modal graph, not transfer edges alone.
+
+Meaningful changes to verify and retain where justified
+
+[ ] Road refresh: +0.94% edges and +0.58% stored edge-km are small overall, but
+    map and sample local additions/removals (including Mali/Gabon), checking
+    source way/reference IDs, road classes, selection and clip boundaries.
+    Components rise 409 -> 458 while largest-component share improves
+    94.91% -> 97.23%; assess locations and size of fragments, not count alone.
+    Accept as source evolution only when matched input evidence supports it.
+
+[ ] Ports/waterways: maritime has +48 nodes/+92 edges/+6.93% stored edge-km;
+    trace port additions/merges, corrected edges and regenerated Suez links to
+    their inputs and confirm direction/reachability. IWW changes are smaller
+    (+17 edges/+0.50% length), but inspect changed port attachments locally.
+    These are not automatically consequences of the OSM snapshot change.
+
+[ ] Airports/authored edits: verify eight added IATA codes and 33 added directed
+    routes against configured sources; current operating status is unverified.
+    All 1,034 archived route pairs remain. Check NBJ remains separate from LAD,
+    and preserve the 19 guarded authored field edits. Resolve ambiguous names
+    only with identity evidence, not by copying every archive difference.
+
+[ ] Costs/provenance: review changed corridor routing and condition mix (summed
+    corridor length -1.72%, with overlaps), rail length/cost consistency and
+    cost units. Refresh the copied metadata workbook with actual dates, scope,
+    recovered inputs and methods. Structural validation passing is not evidence
+    that geometry, connectivity or modeled costs are scientifically correct.
+
+Likely insignificant differences — normalize before spending review effort
+
+[ ] Ignore row order, serialized indices, generated ID/component-label changes
+    and file bytes when spatial identity, attributes and connectivity agree.
+    Dissolve/match segmentation and direction consistently; compare lengths in
+    a common method/CRS with a stated tolerance. Airport coordinate refinement
+    changes every route geometry despite preserving archived route pairs.
+    Small shifts can be cosmetic, but never ignore one that changes attachment,
+    crossing level, routing or a facility's identity. Map colours alone do not
+    establish additions/removals. Physical length and stored edge-km differ.
+
+Review record: for each material patch, record location/feature, reference and
+rebuilt evidence, cause (source/method/authored edit/error/unresolved), decision
+(fix/retain/ignore), and a local map or connectivity check. Include unchanged
+control areas. Fixes need a regression check; accepted changes need provenance.
+The archive itself has unresolved endpoints (5,933 road references per endpoint
+column; seven rail references), repaired in the rebuild: do not restore those
+defects just to match it. Evidence: results/comparison/report.html and its CSVs.
+
+P0 — Scientific and provenance review before treating this as a new release
+
+[ ] Complete snkit 794b893 release integration and full-pipeline validation.
+    Evaluation: docs/snkit-794b893-evaluation.txt. The pinned commit is installed;
+    production splitting, components and linking now delegate to the library.
+    The actual 2.27M-edge component graph and a 2,000-way OSM sample match.
+    Equal-measure cuts for distinct coincident source vertices remain an API
+    ordering gap: benchmarks/reproduce_snkit_equal_measure.py. The importer
+    guards this rather than keeping a second splitter. A full rebuild still
+    needs to test source coverage, corrected geometry operations, generated
+    IDs and the recovered manual-edit guards before publishing new artifacts.
+    Tiled source-identity construction and dense remapping for sparse OSM IDs
+    also need review; these are separate from the successful in-memory cases.
+
+[ ] Audit East African rail geometry overlap and length accounting.
+    Evidence: results/comparison/rail-line-length-changes.csv.
+    Rail edges rise only 0.25%, but stored length rises 5.68%. Mtwara increases
+    from about 917 to 1,834 km, Morogoro-Makutupora from 344 to 688 km and
+    Dar es Salaam-Morogoro from 194 to 387 km. Review original preparation,
+    recovered subsets, repeated/overlapping alignments and length conventions.
+    Done when: distinguish physical versus directed/overlapping length, explain
+    these changes and recompute affected cost estimates where necessary.
+    Include Isaka-Kigali-Gitega (613 -> 2,438 km), new SGR Phases 3-5 labels
+    and the 64 -> 81 edge-graph component change; map each new rail break.
+
+[ ] Audit changed maritime and multimodal attachments.
+    Maritime grows by 48 nodes and 92 edges; trace port merges, corrected edges
+    and Suez construction to inputs. Transfers gain only 24 records but 239 km
+    (+16.39%). Rank link changes by distance, inspect their endpoints on local
+    maps and test combined-network reachability and realistic port/rail access.
+    Done when: explain outliers and reject implausible cross-barrier links;
+    attribute retained changes to source or method with evidence.
+
+[ ] Review the six disconnected primary Madagascar waypoint pairs.
+    Evidence: results/road-corridor-connectivity.json (workbook rows recorded).
+    All 19 supplementary pairs route, including three Madagascar pairs, but
+    they do not connect those six original pairs. Inspect full OSM topology,
+    waypoint coordinates and road selection before choosing a remedy. Do not
+    insert artificial connections or flatten grade-separated crossings.
+    Done when: each gap has an evidenced fix or an explicit accepted limitation,
+    with route continuity checks and before/after maps.
+
+[ ] Decide geographic scope for Mayotte, Reunion and Saint Helena.
+    Their facilities occur in non-road sources, but the configured road clip
+    omits them. Expand the clip if they belong in scope, and verify multimodal
+    connectivity. Keep the geographic scope explicit in config and metadata.
+    Also review large endpoint-country differences: MAR +3,882 stored edge-km,
+    ESH -2,468 and ESP -5,202. Separate clip changes from country attribution
+    and source changes before calling any difference a coverage gain/loss.
+    Check country aliases consistently (the comparison also contains PSE/PSX).
+
+[ ] Review recovered authored rail project subsets with a domain expert.
+    Evidence: incoming/opsis_aftdb_preparation/derived-provenance.json.
+    Recovered legacy preparation subsets enable a run; they do not establish
+    that the original separate editing files or research decisions are exact.
+    Done when: approved minimal project files, stable IDs, source history and
+    a documented update method replace dependence on legacy network subsets.
+
+[ ] Refresh METADATA.xlsx for the rebuilt sources and methods.
+    It is currently the reference workbook, copied unchanged. Describe actual
+    source dates, geographic scope, recovered edits, revised airport matching,
+    OSM conversion, missing-endpoint repairs and known limitations. Review
+    terminology and units in the cost tables and map descriptions as well.
+
+P1 — Make the successful workflow easier to rerun and maintain
+
+[ ] Split road selection from road assembly with a declared selected-ID output.
+    Observed: failure in final assembly required repeating all country routing.
+    The global Arrow ID filter grew beyond reasonable memory and was replaced
+    with bounded batch filtering. Persist per-country selections or a combined
+    selection file so assembly can restart independently.
+    Done when: changing assembly does not rerun country shortest paths, and
+    memory stays bounded on the continental input.
+
+[ ] Write only routed edges from supplementary corridor rules.
+    Current rules write entire participating-country networks, then
+    RoadAdjustments reads them and discards unnamed edges. Emit the selected
+    corridor edges and their required nodes directly; preserve corridor-name
+    unions and validate endpoint coverage. Compare results before removal.
+
+[ ] Consolidate duplicated corridor snapping and routing code.
+    The primary and supplementary scripts repeat workbook parsing, nearest-node
+    tie handling, shortest paths and output construction. Share these helpers,
+    and emit explicit per-leg success, snap distances and disconnected-component
+    diagnostics as workflow outputs rather than a separate post-run audit.
+
+[ ] Integrate package validation and manifests into the workflow.
+    The default target now produces all ten package files, but verification and
+    manifests are separate commands. Make validated package completion explicit;
+    retain useful failure reports and avoid self-referential hash dependencies.
+    Include source coverage, CRS, geometry validity, endpoint geometry agreement,
+    unexpected files, and nonempty source citations in the validation contract.
+
+[ ] Resolve incomplete/stale rules and their relationship to the default target.
+    Examples: data_checks reads and rewrites its output without a declared
+    predecessor; optional validation still has external prerequisites; some
+    plotting scripts assume old intermediate names and run independently.
+    Remove obsolete rules after confirming intent, or give them explicit inputs,
+    outputs and appropriate targets. Keep successful default behavior intact.
+
+[ ] Make environment and input provenance reproducible without timestamp adoption.
+    This run used the available open-gira environment, project-local dependencies
+    and explicit PROJ/cache settings. Some pre-existing public inputs lacked
+    Snakemake metadata; --rerun-triggers mtime adopted them. Supply a supported
+    locked environment and immutable input hashes so a new machine can rebuild
+    without relying on these local accommodations.
+
+[ ] Package the essential preparation inputs as a minimal curated bundle.
+    Staging and recovery tools already preserve archive immutability and record
+    hashes. Document every required source, license, authored transformation and
+    missing-file behavior. Include all shapefile companions as declared inputs.
+    Done when: archive/ is unnecessary for a normal run with this bundle.
+
+P2 — Performance, analysis and extensions
+
+[ ] Use the road workload to inform nismod/snkit performance/core work.
+    Implementation log: docs/road-topology-implementation.txt.
+    Issue notes: docs/snkit-road-topology-issue.txt, relating to existing
+    upstream issues #61/#77/#58/#62/#29/#42. Standalone example:
+    benchmarks/road_topology.py; measurements in results/snkit-benchmark/.
+    Distinguish source-ID wiring from geometry inference and full workflow
+    I/O/routing from snkit calls. Run the same correctness fixtures and
+    benchmark before/after proposed implementations. Posting is a later step.
+
+[ ] Profile row-wise road attribute and source-column operations.
+    Replace expensive apply/Series expansion with vectorized or batched operations
+    where equivalent, retaining meaningful edge-case checks. Tune resources from
+    observed peak RAM and runtime; avoid speculative optimization.
+
+[ ] Separate disk-heavy download, topology and publication retention policies.
+    Preserve the expensive reference-count cache and necessary original extracts;
+    make large intermediate retention configurable. Document disk estimates and
+    checks before downloads or rebuilds. Do not silently delete user archives.
+
+[ ] Extend comparison from record counts to physical network equivalence.
+    Current road density maps use stored edge-km assigned to midpoint cells;
+    they are approximate and inherit length/segmentation methods. Add common-CRS
+    or geodesic lengths, sampled spatial matching, component/degree distributions,
+    corridor continuity and nearest-facility distances. Never interpret changed
+    road IDs or segment counts as construction/removal without spatial evidence.
+
+[ ] Review airport updates and edge direction conventions across modes.
+    Inspect changed airport coverage, coordinate matching and historical manual
+    selections: NBJ initially appeared only in the archive and has now been
+    recovered as an additional airport, alongside LAD, using current configured
+    OurAirports metadata. This is not a LAD-to-NBJ route substitution.
+    The source-driven airport set has eight additional IATA codes.
+    All 1,034 archived Orig/Dest pairs persist,
+    with 33 extra pairs, although the coordinate-based map changes throughout.
+    Decide how to represent relocated/renamed and inactive facilities; retaining
+    historical route codes is not the same as validating current operations.
+    Distinguish physical assets from directed edges in counts,
+    total route lengths and costs. Record source vintage per mode, not just OSM.
+
+[ ] Review remaining ambiguous authored-edit candidates.
+    results/manual-edit-audit.json records alternate Ehoala/Faradofay port names
+    and a Nairobi rail name at a matching location but different feature ID.
+    Do not replay these merely because the final datasets differ. Confirm
+    semantic/topological correspondence or retain them as alias information.
+    The 19 guarded field edits and one NBJ selection already extracted are in
+    incoming/opsis_aftdb_preparation/manual_edits/legacy_edits.json. Keep this
+    recipe in the curated input bundle and review guards when sources change.
+
+[ ] Make comparison maps a named optional Snakemake target.
+    tools/compare_outputs.py produces maps and metrics against archive/results.
+    Parameterize baseline/package/output paths, expose plotting assumptions and
+    add geography and resolution controls. Keep the heavy comparison out of the
+    ordinary package build unless explicitly requested.
+
+Evidence for this rebuild
+results/package-validation.json
+results/rebuild-manifest.json
+results/comparison/archive-validation.json
+results/comparison/comparison.json
+results/comparison/network-metrics.csv
+results/road-corridor-connectivity.json

@@ -1,20 +1,23 @@
-import os
-
+import click
 import geopandas as gpd
 import pandas as pd
 from tqdm import tqdm
 
-from aftdb.preprocess.utils_new import create_edges_from_nearest_node_joins, load_config
+from aftdb import ids
+from aftdb.ids import prefixed
+from aftdb.io import read_layer, write_layer
+from aftdb.utils import create_edges_from_nearest_node_joins
 
 tqdm.pandas()
-
-config = load_config()
-incoming_data_path = config["paths"]["incoming_data"]
-processed_data_path = config["paths"]["data"]
 
 
 def get_mode_dataframe(
     mode,
+    airports,
+    maritime,
+    iww,
+    railways,
+    road_nodes,
     rail_status=None,
     rail_to_mode_connection=False,
     rail_facilities=None,
@@ -23,34 +26,20 @@ def get_mode_dataframe(
     if rail_status is None:
         rail_status = ["open", "planned", "construction"]
     if mode == "air":
-        nodes = gpd.read_file(
-            os.path.join(
-                processed_data_path, "infrastructure", "africa_airport_network.gpkg"
-            ),
-            layer="nodes",
-        )
+        nodes = read_layer(airports, "nodes")
         nodes = nodes[nodes["infra"] == "airport"]
     elif mode == "sea":
-        nodes = gpd.read_file(
-            os.path.join(
-                processed_data_path, "infrastructure", "africa_maritime_network.gpkg"
-            ),
-            layer="nodes",
-        )
+        nodes = read_layer(maritime, "nodes")
         nodes = nodes[nodes["infra"] == "port"]
     elif mode == "IWW":
         nodes = gpd.read_file(
-            os.path.join(
-                processed_data_path, "infrastructure", "africa_iww_network.gpkg"
-            ),
+            iww,
             layer="nodes",
         )
         nodes = nodes[nodes["infra"] != "IWW route"]
     elif mode == "rail":
         rail_edges = gpd.read_file(
-            os.path.join(
-                processed_data_path, "infrastructure", "africa_railways_network.gpkg"
-            ),
+            railways,
             layer="edges",
         )
         rail_edges = rail_edges[rail_edges["status"].isin(rail_status)]
@@ -61,9 +50,7 @@ def get_mode_dataframe(
             )
         )
         nodes = gpd.read_file(
-            os.path.join(
-                processed_data_path, "infrastructure", "africa_railways_network.gpkg"
-            ),
+            railways,
             layer="nodes",
         )
         nodes = nodes[
@@ -87,20 +74,28 @@ def get_mode_dataframe(
             else:
                 nodes = nodes[(~nodes["facility"].isin(freight_facility_types))]
     else:
-        nodes = gpd.read_parquet(
-            os.path.join(
-                processed_data_path,
-                "infrastructure",
-                "africa_roads_nodes_FINAL.geoparquet",
-            )
-        )
+        nodes = gpd.read_parquet(road_nodes)
         nodes.rename(columns={"iso_a3": "iso3"}, inplace=True)
 
     return nodes
 
 
-def main():
-    epsg_meters = 3395  # To convert geometries to measure distances in meters
+@click.command()
+@click.option("--airports", required=True, help="GeoPackage or {layer} GeoParquet template")
+@click.option("--maritime", required=True, help="GeoPackage or {layer} GeoParquet template")
+@click.option("--iww", required=True, type=click.Path(exists=True))
+@click.option("--railways", required=True, type=click.Path(exists=True))
+@click.option("--road-nodes", required=True, type=click.Path(exists=True))
+@click.option(
+    "--access-links",
+    required=True,
+    type=click.Path(exists=True),
+    help="Airport, port and IWW road access links from facility_access.py.",
+)
+@click.option("--output-multimodal", required=True, help="GeoPackage or {layer} GeoParquet template")
+def main(airports, maritime, iww, railways, road_nodes, access_links, output_multimodal):
+    """Create the inter-modal links between sea, inland waterway, rail, air and road"""
+    modes = (airports, maritime, iww, railways, road_nodes)
     from_modes = ["sea", "sea", "IWW", "IWW", "rail", "rail", "air", "air"]
     to_modes = [
         "rail",
@@ -153,45 +148,54 @@ def main():
         "road_passenger": freight_connections + service_connections,
     }
 
+    # Road access for airports, ports and IWW facilities comes from their OSM
+    # areas (facility_access.py), not from a single nearest-node join.
+    links = gpd.read_file(access_links).to_crs(epsg=4326)
+    links = links.rename(columns={"mode": "from_infra"})
+    links["to_infra"] = "road"
+    links["link_type"] = links.from_infra + "-road"
+    links["usage_type"] = "freight/passenger"
+    road_access = [links]
+
     multi_df = []
     for idx, (f_m, t_m) in enumerate(zip(from_modes, to_modes)):
-        # if f_m in["road_freight","road_passenger"]  or t_m in["road_freight","road_passenger"]:
-        #     distance_threshold = 4000   # Found this by manual check
-        # else:
-        #     distance_threshold = 3000   # Found this by manual check
-
+        if t_m == "road" and f_m in ("sea", "IWW", "air"):
+            continue
         if f_m == "rail":
             if t_m == "road_freight":
                 f_df = get_mode_dataframe(
                     f_m,
+                    *modes,
                     rail_to_mode_connection=True,
                     connection_type="freight",
                     rail_facilities=rail_facility_types[t_m],
                 )
-                t_df = get_mode_dataframe(t_m)
+                t_df = get_mode_dataframe(t_m, *modes)
 
             elif t_m == "road_passenger":
                 f_df = get_mode_dataframe(
                     f_m,
+                    *modes,
                     rail_to_mode_connection=True,
                     connection_type="passenger",
                     rail_facilities=rail_facility_types[t_m],
                 )
-                t_df = get_mode_dataframe(t_m)
+                t_df = get_mode_dataframe(t_m, *modes)
 
         elif t_m == "rail":
             t_df = get_mode_dataframe(
                 t_m,
+                *modes,
                 rail_to_mode_connection=True,
                 rail_facilities=rail_facility_types[f_m],
             )
-            f_df = get_mode_dataframe(f_m)
+            f_df = get_mode_dataframe(f_m, *modes)
         else:
-            f_df = get_mode_dataframe(f_m)
-            t_df = get_mode_dataframe(t_m)
+            f_df = get_mode_dataframe(f_m, *modes)
+            t_df = get_mode_dataframe(t_m, *modes)
         f_t_df = create_edges_from_nearest_node_joins(
-            f_df.to_crs(epsg=epsg_meters),
-            t_df.to_crs(epsg=epsg_meters),
+            f_df.to_crs(epsg=4326),
+            t_df.to_crs(epsg=4326),
             "id",
             "id",
             "iso3",
@@ -256,14 +260,27 @@ def main():
             ]
             multi_df.append(c_t_df)
 
+    for f_t_df in road_access:
+        multi_df.append(f_t_df)
+        reverse = f_t_df.rename(
+            columns={
+                "from_id": "to_id",
+                "to_id": "from_id",
+                "from_infra": "to_infra",
+                "to_infra": "from_infra",
+                "from_iso3": "to_iso3",
+                "to_iso3": "from_iso3",
+            }
+        )
+        multi_df.append(reverse)
+
     multi_df = gpd.GeoDataFrame(
         pd.concat(multi_df, axis=0, ignore_index=True),
         geometry="geometry",
-        crs=f"EPSG:{epsg_meters}",
+        crs="EPSG:4326",
     )
-    multi_df = multi_df.to_crs(epsg=4326)
     multi_df["id"] = multi_df.index.values.tolist()
-    multi_df["id"] = multi_df.progress_apply(lambda x: f"intermodale_{x.id}", axis=1)
+    multi_df["id"] = prefixed(ids.INTERMODAL_EDGE, multi_df.id)
 
     multi_df = multi_df[
         [
@@ -281,13 +298,7 @@ def main():
         ]
     ]
 
-    multi_df.to_file(
-        os.path.join(
-            processed_data_path, "infrastructure", "africa_multimodal_rev.gpkg"
-        ),
-        layer="edges",
-        driver="GPKG",
-    )
+    write_layer(multi_df, output_multimodal, "edges")
 
 
 if __name__ == "__main__":

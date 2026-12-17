@@ -1,0 +1,1295 @@
+{
+ "description": "Extract the v3 authored port access points as a guarded recipe.\n\nv3 moved 92 of its 178 African port points away from the scripted output\n(archived global_maritime_network_PROVA_NEW1.gpkg) towards their land side;\nthe moves are in no build input. This writes them to\nmanual_edits/port_access_points.json: for each port the scripted source point\n(the guard) and the v3 point (the land-side anchor). The build applies an\nanchor only to a port whose current point equals the guard, and is used only\nfor ports without an OSM port area (scripts/preprocess/facility_access.py).",
+ "match": "A current port matches an entry when its point is within 1 m (geodesic) of `source`.",
+ "edit_help": "To re-author a port listed in results/port-anchor-review.csv, set `source` to its current point (source_lon, source_lat in the CSV) and `anchor` to the land-side access point; add a new entry for a port not listed here.",
+ "ports": [
+  {
+   "v3_id": "port_1265",
+   "name": "Tangier-Mediterranean",
+   "iso3": "MAR",
+   "source": [
+    -5.5110239,
+    35.8798524
+   ],
+   "anchor": [
+    -5.5135759,
+    35.8806598
+   ],
+   "moved_m": 247.2
+  },
+  {
+   "v3_id": "port_311",
+   "name": "Durban",
+   "iso3": "ZAF",
+   "source": [
+    31.0230224,
+    -29.8821296
+   ],
+   "anchor": [
+    31.0212514,
+    -29.8821126
+   ],
+   "moved_m": 171.1
+  },
+  {
+   "v3_id": "port_220",
+   "name": "Casablanca",
+   "iso3": "MAR",
+   "source": [
+    -7.5788504,
+    33.6066001
+   ],
+   "anchor": [
+    -7.5985968,
+    33.6047446
+   ],
+   "moved_m": 1844.2
+  },
+  {
+   "v3_id": "port_626",
+   "name": "Lagos-Apapa-Tin Can Island",
+   "iso3": "NGA",
+   "source": [
+    3.3341343,
+    6.447337
+   ],
+   "anchor": [
+    3.3518347,
+    6.4336191
+   ],
+   "moved_m": 2477.0
+  },
+  {
+   "v3_id": "port_2044",
+   "name": "El Dekheila",
+   "iso3": "EGY",
+   "source": [
+    29.797678,
+    31.138609
+   ],
+   "anchor": [
+    29.7913376,
+    31.1370194
+   ],
+   "moved_m": 629.8
+  },
+  {
+   "v3_id": "port_1099",
+   "name": "Richards Bay",
+   "iso3": "ZAF",
+   "source": [
+    32.0393727,
+    -28.7923988
+   ],
+   "anchor": [
+    32.0478411,
+    -28.7891058
+   ],
+   "moved_m": 903.8
+  },
+  {
+   "v3_id": "port_272",
+   "name": "Dakar",
+   "iso3": "SEN",
+   "source": [
+    -17.424778,
+    14.68408
+   ],
+   "anchor": [
+    -17.4255021,
+    14.6869821
+   ],
+   "moved_m": 330.4
+  },
+  {
+   "v3_id": "port_4",
+   "name": "Abidjan",
+   "iso3": "CIV",
+   "source": [
+    -4.0109083,
+    5.2839562
+   ],
+   "anchor": [
+    -4.0123129,
+    5.2741676
+   ],
+   "moved_m": 1093.6
+  },
+  {
+   "v3_id": "port_319",
+   "name": "Jorf Lasfar",
+   "iso3": "MAR",
+   "source": [
+    -8.6094016,
+    33.1135189
+   ],
+   "anchor": [
+    -8.6182145,
+    33.1331156
+   ],
+   "moved_m": 2323.8
+  },
+  {
+   "v3_id": "port_657",
+   "name": "Lome",
+   "iso3": "TGO",
+   "source": [
+    1.282709,
+    6.1448247
+   ],
+   "anchor": [
+    1.2873382,
+    6.1464312
+   ],
+   "moved_m": 542.3
+  },
+  {
+   "v3_id": "port_294",
+   "name": "Djibouti",
+   "iso3": "DJI",
+   "source": [
+    43.1037187,
+    11.5974644
+   ],
+   "anchor": [
+    43.0980466,
+    11.582256
+   ],
+   "moved_m": 1792.5
+  },
+  {
+   "v3_id": "port_665",
+   "name": "Luanda",
+   "iso3": "AGO",
+   "source": [
+    13.2881037,
+    -8.7812355
+   ],
+   "anchor": [
+    13.2718265,
+    -8.7881749
+   ],
+   "moved_m": 1948.4
+  },
+  {
+   "v3_id": "port_32",
+   "name": "Alger",
+   "iso3": "DZA",
+   "source": [
+    3.0726756,
+    36.7540403
+   ],
+   "anchor": [
+    3.0731386,
+    36.7587173
+   ],
+   "moved_m": 520.7
+  },
+  {
+   "v3_id": "port_919",
+   "name": "Point Noire",
+   "iso3": "COG",
+   "source": [
+    11.8358541,
+    -4.7854782
+   ],
+   "anchor": [
+    11.8288398,
+    -4.7763124
+   ],
+   "moved_m": 1277.8
+  },
+  {
+   "v3_id": "port_215",
+   "name": "Cape Town",
+   "iso3": "ZAF",
+   "source": [
+    18.4482289,
+    -33.915432
+   ],
+   "anchor": [
+    18.4284218,
+    -33.9123477
+   ],
+   "moved_m": 1863.4
+  },
+  {
+   "v3_id": "port_299",
+   "name": "Douala",
+   "iso3": "CMR",
+   "source": [
+    9.6833688,
+    4.0528809
+   ],
+   "anchor": [
+    9.6787931,
+    4.0405735
+   ],
+   "moved_m": 1452.7
+  },
+  {
+   "v3_id": "port_265",
+   "name": "Cotonou",
+   "iso3": "BEN",
+   "source": [
+    2.4229239,
+    6.3457243
+   ],
+   "anchor": [
+    2.4231576,
+    6.3452508
+   ],
+   "moved_m": 58.4
+  },
+  {
+   "v3_id": "port_750",
+   "name": "Misrata",
+   "iso3": "LBY",
+   "source": [
+    15.2151283,
+    32.3439838
+   ],
+   "anchor": [
+    15.2194582,
+    32.3595456
+   ],
+   "moved_m": 1773.2
+  },
+  {
+   "v3_id": "port_965",
+   "name": "Port Louis",
+   "iso3": "MUS",
+   "source": [
+    57.4958599,
+    -20.1494179
+   ],
+   "anchor": [
+    57.4946372,
+    -20.1519625
+   ],
+   "moved_m": 309.3
+  },
+  {
+   "v3_id": "port_192",
+   "name": "Port Said",
+   "iso3": "EGY",
+   "source": [
+    32.3077194,
+    31.2495863
+   ],
+   "anchor": [
+    32.3002529,
+    31.2459579
+   ],
+   "moved_m": 817.1
+  },
+  {
+   "v3_id": "port_1329",
+   "name": "Tunis",
+   "iso3": "TUN",
+   "source": [
+    10.2833444,
+    36.8063882
+   ],
+   "anchor": [
+    10.2681087,
+    36.8042789
+   ],
+   "moved_m": 1379.6
+  },
+  {
+   "v3_id": "port_856",
+   "name": "Oran",
+   "iso3": "DZA",
+   "source": [
+    -0.639346,
+    35.71066
+   ],
+   "anchor": [
+    -0.646104,
+    35.7093584
+   ],
+   "moved_m": 628.4
+  },
+  {
+   "v3_id": "port_10",
+   "name": "Agadir",
+   "iso3": "MAR",
+   "source": [
+    -9.6491617,
+    30.4385783
+   ],
+   "anchor": [
+    -9.6422507,
+    30.4291649
+   ],
+   "moved_m": 1236.9
+  },
+  {
+   "v3_id": "port_258",
+   "name": "Conakry",
+   "iso3": "GIN",
+   "source": [
+    -13.7152409,
+    9.5141434
+   ],
+   "anchor": [
+    -13.7206337,
+    9.511766
+   ],
+   "moved_m": 647.9
+  },
+  {
+   "v3_id": "port_1009",
+   "name": "Porto Grande",
+   "iso3": "CPV",
+   "source": [
+    -24.9956597,
+    16.8942208
+   ],
+   "anchor": [
+    -24.9950728,
+    16.8921747
+   ],
+   "moved_m": 234.9
+  },
+  {
+   "v3_id": "port_137",
+   "name": "Beira",
+   "iso3": "MOZ",
+   "source": [
+    34.839839,
+    -19.8110704
+   ],
+   "anchor": [
+    34.8370277,
+    -19.8172955
+   ],
+   "moved_m": 749.4
+  },
+  {
+   "v3_id": "port_969",
+   "name": "Skikda (Port Methanier)",
+   "iso3": "DZA",
+   "source": [
+    6.9507613,
+    36.8727166
+   ],
+   "anchor": [
+    6.9078832,
+    36.8850555
+   ],
+   "moved_m": 4060.5
+  },
+  {
+   "v3_id": "port_1133",
+   "name": "Saldanha Bay",
+   "iso3": "ZAF",
+   "source": [
+    18.0077126,
+    -32.9977809
+   ],
+   "anchor": [
+    17.9896098,
+    -33.0153274
+   ],
+   "moved_m": 2578.5
+  },
+  {
+   "v3_id": "port_1381",
+   "name": "Walvis Bay",
+   "iso3": "NAM",
+   "source": [
+    14.4895062,
+    -22.9535827
+   ],
+   "anchor": [
+    14.4968143,
+    -22.951662
+   ],
+   "moved_m": 779.1
+  },
+  {
+   "v3_id": "port_950",
+   "name": "Port Est",
+   "iso3": "REU",
+   "source": [
+    55.3074242,
+    -20.9308841
+   ],
+   "anchor": [
+    55.315633,
+    -20.930417
+   ],
+   "moved_m": 855.4
+  },
+  {
+   "v3_id": "port_321",
+   "name": "Al Adabiyah",
+   "iso3": "EGY",
+   "source": [
+    32.4621156,
+    29.9041629
+   ],
+   "anchor": [
+    32.4647666,
+    29.9022658
+   ],
+   "moved_m": 331.3
+  },
+  {
+   "v3_id": "port_973",
+   "name": "Port Owendo",
+   "iso3": "GAB",
+   "source": [
+    9.499877,
+    0.2972698
+   ],
+   "anchor": [
+    9.5067037,
+    0.2850418
+   ],
+   "moved_m": 1551.0
+  },
+  {
+   "v3_id": "port_536",
+   "name": "Kamsar",
+   "iso3": "GIN",
+   "source": [
+    -14.6068132,
+    10.6481817
+   ],
+   "anchor": [
+    -14.6142372,
+    10.6498757
+   ],
+   "moved_m": 833.6
+  },
+  {
+   "v3_id": "port_1118",
+   "name": "Safi",
+   "iso3": "MAR",
+   "source": [
+    -9.2465958,
+    32.308167
+   ],
+   "anchor": [
+    -9.2479138,
+    32.3121666
+   ],
+   "moved_m": 460.6
+  },
+  {
+   "v3_id": "port_998",
+   "name": "Porto Da Praia",
+   "iso3": "CPV",
+   "source": [
+    -23.4996856,
+    14.9100498
+   ],
+   "anchor": [
+    -23.4993418,
+    14.910859
+   ],
+   "moved_m": 96.9
+  },
+  {
+   "v3_id": "port_717",
+   "name": "Matadi",
+   "iso3": "COD",
+   "source": [
+    13.4443667,
+    -5.8270414
+   ],
+   "anchor": [
+    13.4323826,
+    -5.83619
+   ],
+   "moved_m": 1668.8
+  },
+  {
+   "v3_id": "port_1146",
+   "name": "San Pedro",
+   "iso3": "CIV",
+   "source": [
+    -6.6186545,
+    4.7447428
+   ],
+   "anchor": [
+    -6.618002,
+    4.7454352
+   ],
+   "moved_m": 105.4
+  },
+  {
+   "v3_id": "port_2047",
+   "name": "Rades",
+   "iso3": "TUN",
+   "source": [
+    10.29848,
+    36.814676
+   ],
+   "anchor": [
+    10.3033538,
+    36.8095481
+   ],
+   "moved_m": 716.2
+  },
+  {
+   "v3_id": "port_293",
+   "name": "Djen-Djen",
+   "iso3": "DZA",
+   "source": [
+    5.8868953,
+    36.8205924
+   ],
+   "anchor": [
+    5.8816849,
+    36.821323
+   ],
+   "moved_m": 471.9
+  },
+  {
+   "v3_id": "port_830",
+   "name": "Nouadhibou",
+   "iso3": "MRT",
+   "source": [
+    -17.046435,
+    20.8489387
+   ],
+   "anchor": [
+    -17.0438453,
+    20.8113175
+   ],
+   "moved_m": 4173.9
+  },
+  {
+   "v3_id": "port_784",
+   "name": "Nacala",
+   "iso3": "MOZ",
+   "source": [
+    40.648695,
+    -14.52793
+   ],
+   "anchor": [
+    40.6674573,
+    -14.5413196
+   ],
+   "moved_m": 2506.8
+  },
+  {
+   "v3_id": "port_115",
+   "name": "Bizerte",
+   "iso3": "TUN",
+   "source": [
+    9.8730877,
+    37.259933
+   ],
+   "anchor": [
+    9.87283,
+    37.2679899
+   ],
+   "moved_m": 894.5
+  },
+  {
+   "v3_id": "port_685",
+   "name": "Malabo",
+   "iso3": "GNQ",
+   "source": [
+    8.7344594,
+    3.769524
+   ],
+   "anchor": [
+    8.7281657,
+    3.7746182
+   ],
+   "moved_m": 897.8
+  },
+  {
+   "v3_id": "port_851",
+   "name": "Onne",
+   "iso3": "NGA",
+   "source": [
+    7.1584594,
+    4.6880256
+   ],
+   "anchor": [
+    7.1573463,
+    4.6876778
+   ],
+   "moved_m": 129.3
+  },
+  {
+   "v3_id": "port_146",
+   "name": "Berbera",
+   "iso3": "SOM",
+   "source": [
+    44.9969791,
+    10.4329427
+   ],
+   "anchor": [
+    44.9966805,
+    10.4372916
+   ],
+   "moved_m": 482.1
+  },
+  {
+   "v3_id": "port_371",
+   "name": "Gabes",
+   "iso3": "TUN",
+   "source": [
+    10.0889397,
+    33.9188161
+   ],
+   "anchor": [
+    10.0957717,
+    33.9196945
+   ],
+   "moved_m": 639.2
+  },
+  {
+   "v3_id": "port_1383",
+   "name": "Warri",
+   "iso3": "NGA",
+   "source": [
+    5.7212717,
+    5.5166315
+   ],
+   "anchor": [
+    5.7159238,
+    5.5166138
+   ],
+   "moved_m": 592.6
+  },
+  {
+   "v3_id": "port_1421",
+   "name": "Zanzibar",
+   "iso3": "TZA",
+   "source": [
+    39.1925347,
+    -6.1564459
+   ],
+   "anchor": [
+    39.1924652,
+    -6.1556022
+   ],
+   "moved_m": 93.6
+  },
+  {
+   "v3_id": "port_954",
+   "name": "Port Harcourt",
+   "iso3": "NGA",
+   "source": [
+    7.0060655,
+    4.7659869
+   ],
+   "anchor": [
+    7.0071534,
+    4.7651493
+   ],
+   "moved_m": 152.1
+  },
+  {
+   "v3_id": "port_562",
+   "name": "Khoms",
+   "iso3": "LBY",
+   "source": [
+    14.2450682,
+    32.6778423
+   ],
+   "anchor": [
+    14.2441855,
+    32.6778123
+   ],
+   "moved_m": 82.9
+  },
+  {
+   "v3_id": "port_315",
+   "name": "East London",
+   "iso3": "ZAF",
+   "source": [
+    27.900881,
+    -33.0281064
+   ],
+   "anchor": [
+    27.9071626,
+    -33.0338678
+   ],
+   "moved_m": 867.6
+  },
+  {
+   "v3_id": "port_877",
+   "name": "Palmeira",
+   "iso3": "CPV",
+   "source": [
+    -22.9836467,
+    16.7544608
+   ],
+   "anchor": [
+    -22.9834664,
+    16.7547439
+   ],
+   "moved_m": 36.8
+  },
+  {
+   "v3_id": "port_656",
+   "name": "Lobito",
+   "iso3": "AGO",
+   "source": [
+    13.58479,
+    -12.33349
+   ],
+   "anchor": [
+    13.5486678,
+    -12.3499751
+   ],
+   "moved_m": 4331.4
+  },
+  {
+   "v3_id": "port_952",
+   "name": "Port Gentil",
+   "iso3": "GAB",
+   "source": [
+    8.7719813,
+    -0.6869202
+   ],
+   "anchor": [
+    8.7744067,
+    -0.6893118
+   ],
+   "moved_m": 377.9
+  },
+  {
+   "v3_id": "port_71",
+   "name": "As Suways",
+   "iso3": "EGY",
+   "source": [
+    32.5306392,
+    29.9510083
+   ],
+   "anchor": [
+    32.5286683,
+    29.9559191
+   ],
+   "moved_m": 576.7
+  },
+  {
+   "v3_id": "port_85",
+   "name": "Az Zawiyah",
+   "iso3": "LBY",
+   "source": [
+    12.7000085,
+    32.7855036
+   ],
+   "anchor": [
+    12.6777942,
+    32.7919161
+   ],
+   "moved_m": 2199.1
+  },
+  {
+   "v3_id": "port_124",
+   "name": "Bata",
+   "iso3": "GNQ",
+   "source": [
+    9.739147,
+    1.8256259
+   ],
+   "anchor": [
+    9.7427043,
+    1.8244203
+   ],
+   "moved_m": 417.7
+  },
+  {
+   "v3_id": "port_1361",
+   "name": "Victoria",
+   "iso3": "SYC",
+   "source": [
+    55.4622751,
+    -4.6227417
+   ],
+   "anchor": [
+    55.4611736,
+    -4.6230418
+   ],
+   "moved_m": 126.7
+  },
+  {
+   "v3_id": "port_587",
+   "name": "Koko",
+   "iso3": "NGA",
+   "source": [
+    5.4603956,
+    5.9994924
+   ],
+   "anchor": [
+    5.464253,
+    5.9978176
+   ],
+   "moved_m": 465.5
+  },
+  {
+   "v3_id": "port_205",
+   "name": "Calabar",
+   "iso3": "NGA",
+   "source": [
+    8.3251392,
+    5.0078829
+   ],
+   "anchor": [
+    8.317415,
+    5.0113733
+   ],
+   "moved_m": 939.5
+  },
+  {
+   "v3_id": "port_982",
+   "name": "Port de Longoni",
+   "iso3": "MYT",
+   "source": [
+    45.1678454,
+    -12.72484
+   ],
+   "anchor": [
+    45.1651066,
+    -12.7244765
+   ],
+   "moved_m": 300.1
+  },
+  {
+   "v3_id": "port_1165",
+   "name": "Sapele",
+   "iso3": "NGA",
+   "source": [
+    5.647356,
+    5.9214307
+   ],
+   "anchor": [
+    5.6564627,
+    5.9171757
+   ],
+   "moved_m": 1112.8
+  },
+  {
+   "v3_id": "port_392",
+   "name": "Ghazaouet",
+   "iso3": "DZA",
+   "source": [
+    -1.8625376,
+    35.1021977
+   ],
+   "anchor": [
+    -1.8622778,
+    35.1010905
+   ],
+   "moved_m": 125.1
+  },
+  {
+   "v3_id": "port_181",
+   "name": "Buchanan",
+   "iso3": "LBR",
+   "source": [
+    -10.044098,
+    5.8656444
+   ],
+   "anchor": [
+    -10.0498628,
+    5.8589413
+   ],
+   "moved_m": 978.3
+  },
+  {
+   "v3_id": "port_1206",
+   "name": "Skhira",
+   "iso3": "TUN",
+   "source": [
+    10.1445815,
+    34.3373423
+   ],
+   "anchor": [
+    10.1395229,
+    34.3234705
+   ],
+   "moved_m": 1607.6
+  },
+  {
+   "v3_id": "port_751",
+   "name": "Massawa",
+   "iso3": "ERI",
+   "source": [
+    39.4616398,
+    15.5994797
+   ],
+   "anchor": [
+    39.4755572,
+    15.6086118
+   ],
+   "moved_m": 1802.4
+  },
+  {
+   "v3_id": "port_896",
+   "name": "Pemba",
+   "iso3": "MOZ",
+   "source": [
+    40.4867749,
+    -12.9667902
+   ],
+   "anchor": [
+    40.485657,
+    -12.9674332
+   ],
+   "moved_m": 140.6
+  },
+  {
+   "v3_id": "port_157",
+   "name": "Bosaso",
+   "iso3": "SOM",
+   "source": [
+    49.1811278,
+    11.2906123
+   ],
+   "anchor": [
+    49.1806365,
+    11.2915684
+   ],
+   "moved_m": 118.6
+  },
+  {
+   "v3_id": "port_21",
+   "name": "Ras Lanuf (Al Burayqah)",
+   "iso3": "LBY",
+   "source": [
+    19.5983626,
+    30.4070663
+   ],
+   "anchor": [
+    19.5799106,
+    30.416659
+   ],
+   "moved_m": 2067.4
+  },
+  {
+   "v3_id": "port_2100",
+   "name": "Limboh",
+   "iso3": "CMR",
+   "source": [
+    9.129453,
+    4.0058473
+   ],
+   "anchor": [
+    9.1320517,
+    4.0077157
+   ],
+   "moved_m": 354.9
+  },
+  {
+   "v3_id": "port_710",
+   "name": "Mellitah (Marsa Sabratah)",
+   "iso3": "LBY",
+   "source": [
+    12.2380637,
+    32.8545619
+   ],
+   "anchor": [
+    12.2354771,
+    32.8627833
+   ],
+   "moved_m": 943.4
+  },
+  {
+   "v3_id": "port_334",
+   "name": "Ez Zueitina",
+   "iso3": "LBY",
+   "source": [
+    20.0831158,
+    30.8954274
+   ],
+   "anchor": [
+    20.0749248,
+    30.8985762
+   ],
+   "moved_m": 857.4
+  },
+  {
+   "v3_id": "port_2076",
+   "name": "Escravos (Oil Terminal)",
+   "iso3": "NGA",
+   "source": [
+    5.1964077,
+    5.6140079
+   ],
+   "anchor": [
+    5.2063169,
+    5.6118289
+   ],
+   "moved_m": 1124.0
+  },
+  {
+   "v3_id": "port_2120",
+   "name": "Banana",
+   "iso3": "COD",
+   "source": [
+    12.4026443,
+    -6.0108922
+   ],
+   "anchor": [
+    12.4029905,
+    -6.0124268
+   ],
+   "moved_m": 174.0
+  },
+  {
+   "v3_id": "port_2138",
+   "name": "Gamba",
+   "iso3": "GAB",
+   "source": [
+    9.9993784,
+    -2.8232728
+   ],
+   "anchor": [
+    10.0117207,
+    -2.789241
+   ],
+   "moved_m": 4005.6
+  },
+  {
+   "v3_id": "port_1163",
+   "name": "Sao Tome",
+   "iso3": "STP",
+   "source": [
+    6.652341,
+    0.3521601
+   ],
+   "anchor": [
+    6.7373791,
+    0.3461627
+   ],
+   "moved_m": 9489.4
+  },
+  {
+   "v3_id": "port_50",
+   "name": "Andoany",
+   "iso3": "MDG",
+   "source": [
+    48.214702,
+    -13.4026181
+   ],
+   "anchor": [
+    48.2138138,
+    -13.4023892
+   ],
+   "moved_m": 99.5
+  },
+  {
+   "v3_id": "port_691",
+   "name": "Malongo",
+   "iso3": "AGO",
+   "source": [
+    12.2043782,
+    -5.3931363
+   ],
+   "anchor": [
+    12.1977165,
+    -5.3966973
+   ],
+   "moved_m": 836.8
+  },
+  {
+   "v3_id": "port_2065",
+   "name": "Okrika",
+   "iso3": "NGA",
+   "source": [
+    7.0865401,
+    4.7227209
+   ],
+   "anchor": [
+    7.0861089,
+    4.7220187
+   ],
+   "moved_m": 91.2
+  },
+  {
+   "v3_id": "port_2131",
+   "name": "Zeit Bay",
+   "iso3": "EGY",
+   "source": [
+    33.5801485,
+    27.8161622
+   ],
+   "anchor": [
+    33.5719877,
+    27.8085056
+   ],
+   "moved_m": 1169.0
+  },
+  {
+   "v3_id": "port_2220",
+   "name": "Mossel Bay",
+   "iso3": "ZAF",
+   "source": [
+    22.1465414,
+    -34.1781986
+   ],
+   "anchor": [
+    22.1450329,
+    -34.1768909
+   ],
+   "moved_m": 201.0
+  },
+  {
+   "v3_id": "port_623",
+   "name": "Laayoune",
+   "iso3": "ESH",
+   "source": [
+    -13.4212047,
+    27.0726995
+   ],
+   "anchor": [
+    -13.4250618,
+    27.0960815
+   ],
+   "moved_m": 2618.9
+  },
+  {
+   "v3_id": "port_8",
+   "name": "Ad Dakhla",
+   "iso3": "ESH",
+   "source": [
+    -15.9526739,
+    23.6679395
+   ],
+   "anchor": [
+    -15.9445664,
+    23.6593151
+   ],
+   "moved_m": 1263.5
+  },
+  {
+   "v3_id": "port_645",
+   "name": "Libreville",
+   "iso3": "GAB",
+   "source": [
+    9.4527441,
+    0.3785029
+   ],
+   "anchor": [
+    9.4733869,
+    0.3376943
+   ],
+   "moved_m": 5063.8
+  },
+  {
+   "v3_id": "port_825",
+   "name": "Nitti",
+   "iso3": "SLE",
+   "source": [
+    -12.3957832,
+    7.7658274
+   ],
+   "anchor": [
+    -12.3978061,
+    7.7624771
+   ],
+   "moved_m": 432.5
+  },
+  {
+   "v3_id": "port_313",
+   "name": "Dzaoudzi",
+   "iso3": "MYT",
+   "source": [
+    45.2801044,
+    -12.7669263
+   ],
+   "anchor": [
+    45.2580778,
+    -12.7821585
+   ],
+   "moved_m": 2925.7
+  },
+  {
+   "v3_id": "port_1451",
+   "name": "Lamu",
+   "iso3": "KEN",
+   "source": [
+    40.9,
+    -2.266667
+   ],
+   "anchor": [
+    40.9091695,
+    -2.2584431
+   ],
+   "moved_m": 1366.5
+  },
+  {
+   "v3_id": "port_1450",
+   "name": "Buba",
+   "iso3": "GNB",
+   "source": [
+    -14.998924,
+    11.586798
+   ],
+   "anchor": [
+    -14.998688,
+    11.5869109
+   ],
+   "moved_m": 28.6
+  },
+  {
+   "v3_id": "port_1468",
+   "name": "Kpeme",
+   "iso3": "TGO",
+   "source": [
+    1.517154,
+    6.199715
+   ],
+   "anchor": [
+    1.5158943,
+    6.2105632
+   ],
+   "moved_m": 1207.7
+  },
+  {
+   "v3_id": "port_1467",
+   "name": "Port Elizabeth",
+   "iso3": "ZAF",
+   "source": [
+    25.639946,
+    -33.968282
+   ],
+   "anchor": [
+    25.6392478,
+    -33.9666923
+   ],
+   "moved_m": 187.8
+  },
+  {
+   "v3_id": "port_1460",
+   "name": "Lagos",
+   "iso3": "NGA",
+   "source": [
+    3.392483,
+    6.411558
+   ],
+   "anchor": [
+    3.3842802,
+    6.4707332
+   ],
+   "moved_m": 6606.7
+  },
+  {
+   "v3_id": "port_1457",
+   "name": "Port of Apapa",
+   "iso3": "NGA",
+   "source": [
+    3.393549,
+    6.435905
+   ],
+   "anchor": [
+    3.3869244,
+    6.4390901
+   ],
+   "moved_m": 813.1
+  }
+ ]
+}
